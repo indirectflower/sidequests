@@ -719,7 +719,7 @@ local function ragebot_initialize(
     context.desync.get_server = V.ragebot_get_server
 
     V.renderBindingGuid = httpService:GenerateGUID()
-    V.snapshotP556Capture5 = renderBindingGuid
+    V.snapshotP556Capture5 = V.renderBindingGuid
 
     V.ragebotSharedEnvironment = getfenv().getgenv()
     V.ragebotConnections = {}
@@ -762,7 +762,7 @@ local function ragebot_initialize(
     end
     V.ragebot_track(localPlayer.CharacterAdded:Connect(V.ragebot_bind_character_render_step))
 
-    V.snapshotP557Capture3 = renderBindingGuid
+    V.snapshotP557Capture3 = V.renderBindingGuid
     V.ragebot_unbind_removed_character = function(character)
         if character ~= V.currentCharacter then
             return
@@ -799,7 +799,7 @@ local function ragebot_initialize(
         V.ragebotEnabled = neutralValue1
     end
     Toggles.ragebot_enabled:OnChanged(V.ragebot_store_value11)
-    V.snapshotP562Capture2 = ragebotKeybind
+    V.snapshotP562Capture2 = V.ragebotKeybind
     V.ragebot_read_state_if_enabled = function()
         if not V.ragebotEnabled then
             return V.ragebotEnabled
@@ -828,7 +828,7 @@ local function ragebot_initialize(
         end
     end
 
-    V.snapshotP550Capture3 = unitDirections
+    V.snapshotP550Capture3 = V.unitDirections
     V.ragebot_compute_map_positions = function(matchData)
         local map = matchData.Map
         if not map then
@@ -899,8 +899,8 @@ local function ragebot_initialize(
     end
     V.attackCache = {}
     V.selectedAttackResolver = nil
-    V.snapshotP558Capture1 = duelCache
-    V.snapshotP558Capture3 = attackCache
+    V.snapshotP558Capture1 = V.duelCache
+    V.snapshotP558Capture3 = V.attackCache
     V.ragebot_resolve_current_attack = function()
         local currentDuel = V.snapshotP558Capture1.current
         if not currentDuel then
@@ -932,7 +932,7 @@ local function ragebot_initialize(
         V.selectedAttackResolver = V.ragebot_resolve_current_attack
     end
     
-    V.ragebot_original_resolver = selectedAttackResolver
+    V.ragebot_original_resolver = V.selectedAttackResolver
     V.baitEnabled = false
     V.baitPhase = "attack"
     V.baitPhaseEnd = 0
@@ -1071,7 +1071,7 @@ local function ragebot_initialize(
         V.voidSpamHideValue = neutralValue1
     end
     Options.ragebot_void_spam_hide:OnChanged(V.ragebot_store_value21)
-    V.snapshotP564Capture2 = voidSpamDelay
+    V.snapshotP564Capture2 = V.voidSpamDelay
     V.ragebot_store_offset_value22 = function(neutralValue1)
         V.voidSpamAttackOffset = neutralValue1 + V.snapshotP564Capture2 * 2
     end
@@ -1121,10 +1121,10 @@ local function ragebot_initialize(
     V.knifeLastTarget = nil
     V.knifeAttackReadyAt = 0
     V.workerInterval = 0.15
-    V.snapshotP566Capture2 = ragebot_store_value3
-    V.snapshotP566Capture6 = workerInterval
-    V.snapshotP566Capture10 = useItemRemote
-    V.snapshotP566Capture15 = voidSpamDelay
+    V.snapshotP566Capture2 = V.ragebot_store_value3
+    V.snapshotP566Capture6 = V.workerInterval
+    V.snapshotP566Capture10 = V.useItemRemote
+    V.snapshotP566Capture15 = V.voidSpamDelay
     V.ragebot_backstab_target = function(item, targetPart, neutralValue3, targetEntity, deltaTime, targetName)
         if neutralDependency11.EquippedItem ~= item then
             task.spawn(neutralDependency11.EquipItem, neutralDependency11, item.Data.ItemIndex)
@@ -1187,20 +1187,20 @@ local function ragebot_initialize(
         V.snapshotP566Capture2(V.selectedAttackResolver())
         return "stabbing " .. targetName .. " in " .. string.format("%.2f", V.knifeAttackReadyAt - tick() - V.snapshotP566Capture15) .. "... (void)"
     end
-    V.attackWorker = ragebot_backstab_target
+    V.attackWorker = V.ragebot_backstab_target
 
     V.targetWorker = nil
     V.attackTimestamp = tick()
     V.reloadTimestamp = tick()
-    V.snapshotP567Capture1 = ragebot_store_value3
-    V.snapshotP567Capture4 = voidSpamDelay
+    V.snapshotP567Capture1 = V.ragebot_store_value3
+    V.snapshotP567Capture4 = V.voidSpamDelay
     V.ragebot_update_timed_value22 = function()
         V.snapshotP567Capture1(V.selectedAttackResolver())
         V.attackTimestamp = tick() + V.snapshotP567Capture4
     end
-    V.snapshotP568Capture2 = ragebot_update_timed_value22
-    V.snapshotP568Capture6 = ragebot_store_value3
-    V.snapshotP568Capture10 = useItemRemote
+    V.snapshotP568Capture2 = V.ragebot_update_timed_value22
+    V.snapshotP568Capture6 = V.ragebot_store_value3
+    V.snapshotP568Capture10 = V.useItemRemote
     V.ragebot_fire_weapon_at_target = function(item, targetPart, neutralValue3, targetEntity, neutralValue5, targetName)
         if neutralDependency11.EquippedItem ~= item then
             task.spawn(neutralDependency11.EquipItem, neutralDependency11, item.Data.ItemIndex)
@@ -1252,7 +1252,7 @@ local function ragebot_initialize(
     end
     V.targetWorker = V.ragebot_fire_weapon_at_target
 
-    V.snapshotP569Capture2 = useItemRemote
+    V.snapshotP569Capture2 = V.useItemRemote
     V.ragebot_forward_reload_payload = function(item)
         local reloadResults = { item:StartReloading() }
         table.remove(reloadResults, 1)
@@ -1263,7 +1263,7 @@ local function ragebot_initialize(
         end
         neutralDependency13(V.snapshotP569Capture2, item:Get("ObjectID"), neutralDependency14:ToEnum(reloadAction), encodedArguments, nil)
     end
-    V.reloadPayload = ragebot_forward_reload_payload
+    V.reloadPayload = V.ragebot_forward_reload_payload
     V.ragebot_has_no_ammunition = function(weaponState)
         local neutralAmmo1 = weaponState.Data.Ammo
         if not neutralAmmo1 then
@@ -1281,7 +1281,7 @@ local function ragebot_initialize(
         end
         return nil, true
     end
-    V.ammunitionCheck = ragebot_has_no_ammunition
+    V.ammunitionCheck = V.ragebot_has_no_ammunition
 
     V.upperOffset = vector3New(0, 1.75, 0)
     V.lowerOffset = vector3New(0, 0.25, 0)
@@ -1312,9 +1312,9 @@ local function ragebot_initialize(
 
     V.lastPhysicsUpdate = tick()
     V.terrain = workspace.Terrain
-    V.snapshotP574Capture2 = voidSpamDelay
-    V.snapshotP574Capture3 = ragebot_store_value3
-    V.snapshotP574Capture8 = terrain
+    V.snapshotP574Capture2 = V.voidSpamDelay
+    V.snapshotP574Capture3 = V.ragebot_store_value3
+    V.snapshotP574Capture8 = V.terrain
     V.ragebot_update_physics_state = function(neutralValue1)
         V.lastPhysicsUpdate = tick() + V.snapshotP574Capture2
         local neutralValue2 = neutralValue1
@@ -1325,18 +1325,18 @@ local function ragebot_initialize(
         neutralDependency19(8)
         neutralDependency20(V.humanoidRootPart, "PhysicsRepRootPart", V.snapshotP574Capture8)
     end
-    V.physicsUpdater = ragebot_update_physics_state
+    V.physicsUpdater = V.ragebot_update_physics_state
     V.ragebot_volley_interval = 1 / 30
     V.lastHeartbeatUpdate = tick()
 
-    V.snapshotP575Capture2 = ammunitionCheck
-    V.snapshotP575Capture4 = physicsUpdater
-    V.snapshotP575Capture7 = reloadPayload
-    V.snapshotP575Capture12 = lowerOffset
-    V.snapshotP575Capture13 = upperOffset
-    V.snapshotP575Capture14 = terrain
-    V.snapshotP575Capture19 = ragebot_store_value3
-    V.snapshotP575Capture26 = useItemRemote
+    V.snapshotP575Capture2 = V.ammunitionCheck
+    V.snapshotP575Capture4 = V.physicsUpdater
+    V.snapshotP575Capture7 = V.reloadPayload
+    V.snapshotP575Capture12 = V.lowerOffset
+    V.snapshotP575Capture13 = V.upperOffset
+    V.snapshotP575Capture14 = V.terrain
+    V.snapshotP575Capture19 = V.ragebot_store_value3
+    V.snapshotP575Capture26 = V.useItemRemote
     V.ragebot_run_weapon_attack = function(weaponItems, targetPart, neutralValue3, targetEntity, neutralValue5, targetName, isAbove, duelStatus)
         local candidates = {}
         local firstIndex = V.usesPrimaryWeapon and 1 or #weaponItems
@@ -1450,10 +1450,10 @@ local function ragebot_initialize(
         end
         return "killing " .. targetName .. "..."
     end
-    V.ragebotWorker = ragebot_run_weapon_attack
+    V.ragebotWorker = V.ragebot_run_weapon_attack
 
     V.characters = context.characters
-    V.snapshotP576Capture2 = characters
+    V.snapshotP576Capture2 = V.characters
     V.ragebot_resolve_enemy_target = function(player, playerData)
         if player == localPlayer or playerData._is_ally then
             return
@@ -1481,7 +1481,7 @@ local function ragebot_initialize(
         local neutralResult1 = neutralDependency23(neutralFighter1)
         return neutralHitbox1, neutralResult1, neutralCharacter1, neutralFighter1, player.Name
     end
-    V.resolveEnemyTarget = ragebot_resolve_enemy_target
+    V.resolveEnemyTarget = V.ragebot_resolve_enemy_target
     V.priorityList = {}
     V.priorityNotifications = nil
     V.prioritySettings = nil
@@ -1499,7 +1499,7 @@ local function ragebot_initialize(
         V.prioritySettings = neutralValue1
     end
     Options.ragebot_priority_settings:OnChanged(V.ragebot_store_value29_alternate)
-    V.snapshotP580Capture2 = priorityList
+    V.snapshotP580Capture2 = V.priorityList
     V.ragebot_add_priority = function(neutralValue1, priorityObject)
         if priorityObject == localPlayer then
             return
@@ -1519,10 +1519,10 @@ local function ragebot_initialize(
     end
     context.utility.add_ragebot_priority = V.ragebot_add_priority
 
-    V.snapshotP581DuelCache = duelCache
-    V.snapshotP581Resolver = resolveEnemyTarget
-    V.snapshotP581Characters = characters
-    V.snapshotP581PriorityList = priorityList
+    V.snapshotP581DuelCache = V.duelCache
+    V.snapshotP581Resolver = V.resolveEnemyTarget
+    V.snapshotP581Characters = V.characters
+    V.snapshotP581PriorityList = V.priorityList
     V.ragebot_select_priority = function(...)
         return ragebot_select_priority_impl(
             V.snapshotP581DuelCache,
@@ -1547,10 +1547,10 @@ local function ragebot_initialize(
     V.indicatorStyle = Options.indicator_ragebot_style
     V.indicatorColors = context.misc.indicator_colors
     V.tableInsert = table.insert
-    V.snapshotP583Capture4 = tableInsert
-    V.snapshotP583Capture8 = duelCache
-    V.snapshotP583Capture10 = indicatorToggle
-    V.snapshotP583Capture11 = indicatorStyle
+    V.snapshotP583Capture4 = V.tableInsert
+    V.snapshotP583Capture8 = V.duelCache
+    V.snapshotP583Capture10 = V.indicatorToggle
+    V.snapshotP583Capture11 = V.indicatorStyle
     V.medkitStage = nil
     V.medkitStageAt = 0
     V.medkitReturnSlot = nil
@@ -1816,15 +1816,15 @@ local function ragebot_initialize(
         neutralDependency26(neutralDependency27, neutralValue3 and neutralValue3.character, neutralValue1, nil, false, message, neutralValue4, neutralValue6, "ragebot")
         return true
     end
-    V.indicatorWorker = ragebot_execute_attack_cycle
+    V.indicatorWorker = V.ragebot_execute_attack_cycle
     V.tableInsert(V.indicatorColors, V.indicatorWorker)
 
     V.antiAimCallbacks = {}
-    V.snapshotP584Capture1 = antiAimCallbacks
+    V.snapshotP584Capture1 = V.antiAimCallbacks
     V.ragebot_append_value12 = function(neutralValue1)
         table.insert(V.snapshotP584Capture1, neutralValue1)
     end
-    V.appendAntiAimCallback = ragebot_append_value12
+    V.appendAntiAimCallback = V.ragebot_append_value12
     V.antiAimFloorHide = nil
     V.antiAimFloorHideKeybind = Options.anti_aim_floor_hide_keybind
     V.ragebot_store_value14 = function(neutralValue1)
@@ -1833,8 +1833,8 @@ local function ragebot_initialize(
     Toggles.anti_aim_floor_hide:OnChanged(V.ragebot_store_value14)
 
     V.floorHideOffset = vector3New(0, 5, 0)
-    V.snapshotP586Capture2 = antiAimFloorHideKeybind
-    V.snapshotP586Capture6 = floorHideOffset
+    V.snapshotP586Capture2 = V.antiAimFloorHideKeybind
+    V.snapshotP586Capture6 = V.floorHideOffset
     V.ragebot_update_scaled_value3 = function()
         if not V.antiAimFloorHide then
             return
@@ -1852,10 +1852,10 @@ local function ragebot_initialize(
 
     V.unusedRenderWait = renderStepped.Wait
     V.instanceIndex = neutralDependency28(Instance.new("Part")).__index
-    V.snapshotP587Capture3 = ragebot_reset_target_state
-    V.snapshotP587Capture4 = ragebot_store_target_part
-    V.snapshotP587Capture5 = instanceIndex
-    V.snapshotP587Capture10 = antiAimCallbacks
+    V.snapshotP587Capture3 = V.ragebot_reset_target_state
+    V.snapshotP587Capture4 = V.ragebot_store_target_part
+    V.snapshotP587Capture5 = V.instanceIndex
+    V.snapshotP587Capture10 = V.antiAimCallbacks
     V.ragebot_frame_step = function(deltaTime)
         if not V.humanoidRootPart then
             return V.snapshotP587Capture3()
