@@ -19259,36 +19259,120 @@ local function directEntry(...)
                         function capturedValue1:SetLibrary(argument32)
                             self.Library = argument32
                         end
+                        -- [PATCH] autoload: local config name OR http(s) script, with console tracing
                         function capturedValue1:LoadAutoloadConfig()
                             capturedValue1:CheckFolderTree()
-                            if localValue3(self.Folder .. '/settings/autoload.txt') then
-                                local localValue23 = (readfile(self.Folder .. '/settings/autoload.txt') or '')
-                                localValue23 = localValue23:gsub('^%s+', ''):gsub('%s+$', '')
-                                -- [PATCH] an http(s) entry is fetched and run instead of loading a local config
-                                if localValue23:match('^https?://') then
-                                    local loadedChunk, chunkOrError = pcall(function()
-                                        return loadstring(game:HttpGet(localValue23))
-                                    end)
-                                    if not loadedChunk or type(chunkOrError) ~= 'function' then
-                                        return self.Library:Notify('Failed to load autoload script: ' .. tostring(chunkOrError))
-                                    end
-                                    local ranChunk, runError = pcall(chunkOrError)
-                                    if not ranChunk then
-                                        return self.Library:Notify('Autoload script error: ' .. tostring(runError))
-                                    end
-                                    if (not SILENT) then
-                                        self.Library:Notify('Auto loaded script from url')
-                                    end
-                                    return
-                                end
-                                local localValue24, localValue25 = self:Load(localValue23)
+                            local autoGenv = (typeof(getgenv) == "function" and getgenv()) or _G
+                            local autoPath = self.Folder .. "/settings/autoload.txt"
+                            if not isfile(autoPath) then
+                                warn("[autoload] missing " .. tostring(autoPath))
+                                return
+                            end
+                            local autoRaw = readfile(autoPath) or ""
+                            autoRaw = autoRaw:gsub("^\239\187\191", "")
+                            autoRaw = autoRaw:gsub("^%s+", ""):gsub("%s+$", "")
+                            autoRaw = autoRaw:gsub("^[\"']", ""):gsub("[\"']$", "")
+                            if autoRaw == "" then
+                                warn("[autoload] autoload.txt is empty")
+                                return
+                            end
+                            warn("[autoload] entry=" .. tostring(autoRaw))
+                            if not autoRaw:match("^https?://") then
+                                local localValue24, localValue25 = self:Load(autoRaw)
                                 if not localValue24 then
-                                    return self.Library:Notify('Failed to load autoload config: ' .. localValue25)
+                                    warn("[autoload] config failed: " .. tostring(localValue25))
+                                    return self.Library:Notify("Failed to load autoload config: " .. tostring(localValue25))
                                 end
                                 if (not SILENT) then
-                                    self.Library:Notify(string.format('Auto loaded config %q', localValue23))
+                                    self.Library:Notify(string.format("Auto loaded config %q", autoRaw))
+                                end
+                                return
+                            end
+                            if (autoGenv.__autoload_depth or 0) > 0 then
+                                warn("[autoload] re-entry blocked")
+                                return
+                            end
+                            local httpService = game:GetService("HttpService")
+                            local fetchers = {
+                                function(u) return game:HttpGet(u, true) end,
+                                function(u) return game:HttpGet(u) end,
+                                function(u) return game:HttpGetAsync(u) end,
+                                function(u) return httpService:GetAsync(u) end,
+                                function(u)
+                                    if type(http_request) == "function" then
+                                        return http_request({ Url = u, Method = "GET" }).Body
+                                    end
+                                end,
+                                function(u)
+                                    if type(request) == "function" then
+                                        return request({ Url = u, Method = "GET" }).Body
+                                    end
+                                end,
+                                function(u)
+                                    if type(syn) == "table" and type(syn.request) == "function" then
+                                        return syn.request({ Url = u, Method = "GET" }).Body
+                                    end
+                                end,
+                            }
+                            local body, fetchErr
+                            for fetchIndex = 1, #fetchers do
+                                local fetchOk, fetchRes = pcall(fetchers[fetchIndex], autoRaw)
+                                if fetchOk and type(fetchRes) == "string" and #fetchRes > 0 then
+                                    body = fetchRes
+                                    break
+                                end
+                                if not fetchOk then
+                                    fetchErr = fetchRes
                                 end
                             end
+                            if not body then
+                                warn("[autoload] fetch failed: " .. tostring(fetchErr))
+                                return self.Library:Notify("Autoload fetch failed: " .. tostring(fetchErr))
+                            end
+                            warn("[autoload] fetched " .. tostring(#body) .. " bytes")
+                            -- [PATCH] never loadstring the script that is already running
+                            local sameAsRunning = (body:find("unnamed-enhancements-tag-7c41b9e2", 1, true) ~= nil)
+                            pcall(function()
+                                if isfile("main.lua") then
+                                    local selfSource = readfile("main.lua") or ""
+                                    if #selfSource > 0 and selfSource == body then
+                                        sameAsRunning = true
+                                    end
+                                end
+                            end)
+                            if sameAsRunning then
+                                warn("[autoload] remote body is identical to the running script, skipped")
+                                return
+                            end
+                            local compiler = loadstring or load or autoGenv.loadstring
+                            if type(compiler) ~= "function" then
+                                warn("[autoload] no loadstring in this environment")
+                                return self.Library:Notify("Autoload: loadstring unavailable")
+                            end
+                            local chunk, compileErr = compiler(body, "=autoload_remote")
+                            if type(chunk) ~= "function" then
+                                warn("[autoload] compile failed: " .. tostring(compileErr))
+                                return self.Library:Notify("Autoload compile failed: " .. tostring(compileErr))
+                            end
+                            warn("[autoload] compiled, running")
+                            autoGenv.__autoload_depth = (autoGenv.__autoload_depth or 0) + 1
+                            task.spawn(function()
+                                local runOk, runErr = pcall(chunk)
+                                autoGenv.__autoload_depth = (autoGenv.__autoload_depth or 1) - 1
+                                if not runOk then
+                                    warn("[autoload] runtime error: " .. tostring(runErr))
+                                    pcall(function()
+                                        self.Library:Notify("Autoload runtime error: " .. tostring(runErr))
+                                    end)
+                                else
+                                    warn("[autoload] remote script finished")
+                                    if (not SILENT) then
+                                        pcall(function()
+                                            self.Library:Notify("Auto loaded script from url")
+                                        end)
+                                    end
+                                end
+                            end)
                         end
                     end
                     getgenv().SaveManager = capturedValue1
