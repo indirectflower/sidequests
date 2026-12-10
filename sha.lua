@@ -1338,8 +1338,8 @@ local function ragebot_initialize(
     V.physicsUpdater = V.ragebot_update_physics_state
     V.ragebot_volley_interval = 1 / 30
     -- [PATCH] outbound budget: flooding the remote stream makes the server drop every packet
-    V.ragebot_fire_rate = 10
-    V.ragebot_fire_budget = { tokens = 10, max = 10, last = os.clock() }
+    V.ragebot_fire_rate = 25
+    V.ragebot_fire_budget = { tokens = 25, max = 25, last = os.clock() }
     V.ragebot_take_fire_token = function()
         local budget = V.ragebot_fire_budget
         local now = os.clock()
@@ -21426,6 +21426,27 @@ local function directEntry(...)
         sharedSlot1_97.current.Rounding = 0
         sharedSlot1_97.current.Compact = true
         sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
+        -- [PATCH] gun fire cooldown scaling: same mechanism as melee, real shots at a shorter interval
+        sharedSlot1_95.current = sharedSlot1_93.current
+        sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
+        sharedSlot1_96.current = "exploits_gun_cooldown"
+        sharedSlot1_97.current = {}
+        sharedSlot1_97.current.Text = "gun cooldown"
+        sharedSlot1_97.current.Tooltip = "scales gun fire cooldown"
+        sharedSlot1_97.current.Default = false
+        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
+        sharedSlot1_95.current = sharedSlot1_93.current
+        sharedSlot1_94.current = sharedSlot1_93.current.AddSlider
+        sharedSlot1_96.current = "exploits_gun_cooldown_value"
+        sharedSlot1_97.current = {}
+        sharedSlot1_97.current.Text = "gun cooldown"
+        sharedSlot1_97.current.Default = 35
+        sharedSlot1_97.current.Min = 0
+        sharedSlot1_97.current.Max = 100
+        sharedSlot1_97.current.Suffix = "%"
+        sharedSlot1_97.current.Rounding = 0
+        sharedSlot1_97.current.Compact = true
+        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
         local exploits_cooldowns = function()
             local env = getfenv()
             local players = game:GetService("Players")
@@ -21467,6 +21488,9 @@ local function directEntry(...)
             end
             local melee_base = {}
             local dash_base = {}
+            local gun_shoot_base = {}
+            local gun_burst_base = {}
+            local gun_quick_base = {}
             task.spawn(function()
                 while true do
                     task.wait(0.1)
@@ -21478,11 +21502,19 @@ local function directEntry(...)
                         local melee_scale = (tonumber(flag_value("exploits_melee_cooldown_value")) or 35) / 100
                         local dash_on = flag_on("exploits_dash_cooldown")
                         local dash_scale = (tonumber(flag_value("exploits_dash_cooldown_value")) or 35) / 100
+                        local gun_on = flag_on("exploits_gun_cooldown")
+                        local gun_scale = (tonumber(flag_value("exploits_gun_cooldown_value")) or 35) / 100
                         if melee_scale > 1 then
                             melee_scale = 1
                         end
                         if dash_scale > 1 then
                             dash_scale = 1
+                        end
+                        if gun_scale > 1 then
+                            gun_scale = 1
+                        end
+                        if gun_scale < 0.05 then
+                            gun_scale = 0.05
                         end
                         for _, item in ipairs(items) do
                             local info = item.Info
@@ -21498,6 +21530,38 @@ local function directEntry(...)
                                         dash_base[item] = info.DashCooldown
                                     end
                                     info.DashCooldown = dash_on and dash_base[item] * dash_scale or dash_base[item]
+                                end
+                                if info.Type == "Gun" then
+                                    if type(info.ShootCooldown) == "number" then
+                                        if gun_shoot_base[item] == nil then
+                                            gun_shoot_base[item] = info.ShootCooldown
+                                        end
+                                        if gun_on then
+                                            info.ShootCooldown = math.max(gun_shoot_base[item] * gun_scale, 0.02)
+                                        else
+                                            info.ShootCooldown = gun_shoot_base[item]
+                                        end
+                                    end
+                                    if type(info.BurstCooldown) == "number" then
+                                        if gun_burst_base[item] == nil then
+                                            gun_burst_base[item] = info.BurstCooldown
+                                        end
+                                        if gun_on then
+                                            info.BurstCooldown = math.max(gun_burst_base[item] * gun_scale, 0.01)
+                                        else
+                                            info.BurstCooldown = gun_burst_base[item]
+                                        end
+                                    end
+                                    if type(info.QuickShotCooldown) == "number" then
+                                        if gun_quick_base[item] == nil then
+                                            gun_quick_base[item] = info.QuickShotCooldown
+                                        end
+                                        if gun_on then
+                                            info.QuickShotCooldown = math.max(gun_quick_base[item] * gun_scale, 0.02)
+                                        else
+                                            info.QuickShotCooldown = gun_quick_base[item]
+                                        end
+                                    end
                                 end
                             end
                         end
@@ -40963,8 +41027,8 @@ if chunk then pcall(chunk) end
                                                                                                                                                     end
                                                                                                                                                     local physicsUpdater = ragebot_update_physics_state
                                                                                                                                                     local ragebot_volley_interval = 1 / 30
-local ragebot_fire_rate = 10
-local ragebot_fire_budget = { tokens = 10, max = 10, last = os.clock() }
+local ragebot_fire_rate = 25
+local ragebot_fire_budget = { tokens = 25, max = 25, last = os.clock() }
 local function ragebot_take_fire_token()
     local now = os.clock()
     local elapsed = now - ragebot_fire_budget.last
