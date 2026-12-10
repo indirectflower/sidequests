@@ -1337,6 +1337,23 @@ local function ragebot_initialize(
     end
     V.physicsUpdater = V.ragebot_update_physics_state
     V.ragebot_volley_interval = 1 / 30
+    -- [PATCH] outbound budget: flooding the remote stream makes the server drop every packet
+    V.ragebot_fire_rate = 10
+    V.ragebot_fire_budget = { tokens = 10, max = 10, last = os.clock() }
+    V.ragebot_take_fire_token = function()
+        local budget = V.ragebot_fire_budget
+        local now = os.clock()
+        local elapsed = now - budget.last
+        if elapsed > 0 then
+            budget.tokens = math.min(budget.max, budget.tokens + elapsed * V.ragebot_fire_rate)
+            budget.last = now
+        end
+        if budget.tokens < 1 then
+            return false
+        end
+        budget.tokens = budget.tokens - 1
+        return true
+    end
     V.lastHeartbeatUpdate = tick()
 
     V.snapshotP575Capture2 = V.ammunitionCheck
@@ -1441,6 +1458,9 @@ local function ragebot_initialize(
                 end
             end
             for _ = 1, (V.economizeEnabled and 1 or (V.shootAttempts or 1)) do
+                if not V.ragebot_take_fire_token() then
+                    break
+                end
                 local encodedPosition = {
                     [utf8.char(0)] = neutralDependency15(encodedAimPosition),
                     [utf8.char(1)] = neutralDependency15(encodedAimPosition),
@@ -40943,6 +40963,21 @@ if chunk then pcall(chunk) end
                                                                                                                                                     end
                                                                                                                                                     local physicsUpdater = ragebot_update_physics_state
                                                                                                                                                     local ragebot_volley_interval = 1 / 30
+local ragebot_fire_rate = 10
+local ragebot_fire_budget = { tokens = 10, max = 10, last = os.clock() }
+local function ragebot_take_fire_token()
+    local now = os.clock()
+    local elapsed = now - ragebot_fire_budget.last
+    if elapsed > 0 then
+        ragebot_fire_budget.tokens = math.min(ragebot_fire_budget.max, ragebot_fire_budget.tokens + elapsed * ragebot_fire_rate)
+        ragebot_fire_budget.last = now
+    end
+    if ragebot_fire_budget.tokens < 1 then
+        return false
+    end
+    ragebot_fire_budget.tokens = ragebot_fire_budget.tokens - 1
+    return true
+end
     local lastHeartbeatUpdate = tick()
                                                                                                                                                     local snapshotP575Capture2 = ammunitionCheck
                                                                                                                                                     local snapshotP575Capture4 = physicsUpdater
@@ -41052,6 +41087,7 @@ if chunk then pcall(chunk) end
                                                                                                                                                                 end
                                                                                                                                                             end
                                                                                                                                                             for _ = 1, (economizeEnabled and 1 or (shootAttempts or 1)) do
+    if not ragebot_take_fire_token() then break end
                                                                                                                                                                 local encodedPosition = {
                                                                                                                                                                     [utf8.char(0)] = neutralDependency15(encodedAimPosition),
                                                                                                                                                                     [utf8.char(1)] = neutralDependency15(encodedAimPosition),
