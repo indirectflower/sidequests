@@ -19886,6 +19886,23 @@ local function directEntry(...)
                     end
                     saveManagerDestination.BuildConfigSection = function(saveManager, tab)
                         assert(saveManager.Library, "Must set SaveManager.Library")
+                        -- [PATCH] compact autoload label so long urls do not wrap the panel
+                        local function describeAutoload(entry)
+                            local trimmed = tostring(entry or ""):gsub("^%s+", ""):gsub("%s+$", "")
+                            if trimmed == "" then
+                                return "Current autoload: none"
+                            end
+                            if trimmed:match("^https?://") then
+                                local host = trimmed:match("^https?://([^/]+)") or "remote"
+                                local file = trimmed:match("([^/]+)$") or trimmed
+                                file = file:gsub("%?.*$", "")
+                                if #file > 24 then
+                                    file = file:sub(1, 24) .. "..."
+                                end
+                                return string.format("Current autoload: %s  (%s)", file, host)
+                            end
+                            return "Current autoload config: " .. trimmed
+                        end
                         local configurationGroup = tab:AddRightGroupbox("Configuration")
                         configurationGroup:AddInput("SaveManager_ConfigName", {
                             Text = "Config name",
@@ -19956,7 +19973,7 @@ local function directEntry(...)
                             end
                             writefile(saveManager.Folder .. "/settings/autoload.txt", configName)
                             saveManagerDestination.AutoloadLabel:SetText(
-                                "Current autoload config: " .. configName
+                                describeAutoload(configName)
                             )
                             saveManager.Library:Notify(string.format(
                                 "Set %q to auto load",
@@ -19968,17 +19985,17 @@ local function directEntry(...)
                             if isfile(autoloadPath) then
                                 delfile(autoloadPath)
                             end
-                            saveManagerDestination.AutoloadLabel:SetText("Current autoload config: none")
+                            saveManagerDestination.AutoloadLabel:SetText("Current autoload: none")
                             saveManager.Library:Notify("removed autoload")
                         end)
                         saveManagerDestination.AutoloadLabel = configurationGroup:AddLabel(
-                            "Current autoload config: none",
+                            "Current autoload: none",
                             true
                         )
                         local autoloadPath = saveManager.Folder .. "/settings/autoload.txt"
                         if isfile(autoloadPath) then
                             saveManagerDestination.AutoloadLabel:SetText(
-                                "Current autoload config: " .. readfile(autoloadPath)
+                                describeAutoload(readfile(autoloadPath))
                             )
                         end
                         configurationGroup:AddDivider()
