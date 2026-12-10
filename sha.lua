@@ -13,6 +13,23 @@ do
     guardGenv.__unnamedmodded_loaded = true
 end
 
+-- [PATCH] silent mode: read the flag off disk here, not from the loader chunk.
+-- The autoexec wrapper set SILENT in its own env, so the loaded chunk never saw it.
+do
+    if type(isfile) == "function" then
+        local okCheck, flagged = pcall(isfile, "LOAD_SILENTLY")
+        if okCheck and flagged then
+            SILENT = true
+            if type(getgenv) == "function" then
+                local g = getgenv()
+                if type(g) == "table" then
+                    g.SILENT = true
+                end
+            end
+        end
+    end
+end
+
 -- ============================================================
 -- Merged: bypass.lua (req.luau anticheat bypass)
 -- Installed before the enhancement script entry runs so the
@@ -45424,6 +45441,10 @@ end
                             if not capturedValue3:GetState() then return end
                             local speed = capturedValue4.Value
                             if not speed then return end
+                            -- [PATCH] keep reported velocity under the 10k physics guard
+                            if speed > 9000 then
+                                speed = 9000
+                            end
                             local rootPart = capturedValue1.HumanoidRootPart
                             if not rootPart then return end
                             if humanoid:GetState() ~= capturedValue5 then
@@ -45586,8 +45607,14 @@ end
                                     if moveDown then movement = movement - Vector3.yAxis end
                                     end
                                 end
-                                -- [PATCH] fly speed: respect slider, cap at 200 (raise if no kick)
-                                local __flySpeed = math.min(movementFlyAmount.Value, 200)
+                                -- [PATCH] fly speed: slider value clamped to a legal per-network-step delta
+                                local __flySpeed = movementFlyAmount.Value
+                                local __netStep = getgenv().__ue_net_step or 100
+                                local __netHz = getgenv().__ue_net_hz or 20
+                                local __speedCap = __netStep * __netHz
+                                if __flySpeed > __speedCap then
+                                    __flySpeed = __speedCap
+                                end
                                 local displacement = movement.Unit * deltaTime * __flySpeed
                                 if displacement ~= displacement then displacement = Vector3.zero end
                                 local pitch, yaw, roll = cameraCFrame:ToOrientation()
