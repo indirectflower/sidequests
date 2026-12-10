@@ -3,6 +3,16 @@ if not game:IsLoaded() then
     game.Loaded:Wait();
 end;
 
+-- [PATCH] single-instance guard: one run per client, genv flag
+do
+    local guardGenv = (typeof(getgenv) == "function" and getgenv()) or _G
+    if guardGenv.__unnamedmodded_loaded then
+        warn("[guard] already loaded in this client, skipping duplicate instance")
+        return
+    end
+    guardGenv.__unnamedmodded_loaded = true
+end
+
 -- ============================================================
 -- Merged: bypass.lua (req.luau anticheat bypass)
 -- Installed before the enhancement script entry runs so the
