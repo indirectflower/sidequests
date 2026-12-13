@@ -1276,7 +1276,7 @@ local function ragebot_initialize(
                 ["\2"] = neutralDependency14:ToEnum(attackAnimation),
             }
             neutralDependency13(V.snapshotP566Capture10, item:Get("ObjectID"), neutralDependency14:ToEnum("StartAiming"), encodedArguments, nil)
-            V.knifeAttackReadyAt = tick() + item.Info.HeavyAttackCooldown * 0.75
+            V.knifeAttackReadyAt = tick() + 0.02 -- [PATCH] ragebot-local stab rate, menu toggle not read
             V.snapshotP566Capture2(V.selectedAttackResolver())
             return ragebot_void_spam_status("backstabbing " .. targetName .. "...")
         end
@@ -19597,27 +19597,6 @@ local function directEntry(...)
                                 if not okApply then
                                     warn("[autoload] pass " .. tostring(pass) .. " error: " .. tostring(applyErr))
                                     return
-                                end
-                                local toggles = workerEnv.Toggles or {}
-                                for _, toggleName in ipairs({
-                                    "exploits_melee_cooldown",
-                                    "exploits_gun_cooldown",
-                                    "exploits_knife_cooldown",
-                                    "silent_toggle",
-                                }) do
-                                    local element = toggles[toggleName]
-                                    if element then
-                                        pcall(function()
-                                            element:SetValue(true)
-                                        end)
-                                    end
-                                end
-                                local options = workerEnv.Options or {}
-                                local silentKeybind = options.silent_keybind
-                                if silentKeybind then
-                                    pcall(function()
-                                        silentKeybind:SetValue({ "...", "Always" })
-                                    end)
                                 end
                                 warn("[autoload] pass " .. tostring(pass) .. " applied "
                                     .. tostring(getgenv().__autoload_applied) .. " entries")
@@ -40850,6 +40829,25 @@ if chunk then pcall(chunk) end
                                                                                                                                                         return neutralDependency9(position, target)
                                                                                                                                                     end
                                                                                                                                                     
+                                                                                                                                                    -- [PATCH] ragebot-local cooldowns: the ragebot never reads the menu toggles
+                                                                                                                                                    -- for these. It clears the item timers directly before every shot so
+                                                                                                                                                    -- StartShooting cannot refuse on rate, ammo or reload locks.
+                                                                                                                                                    local function ragebot_clear_item_cooldowns(item)
+                                                                                                                                                        if type(item) ~= "table" then
+                                                                                                                                                            return
+                                                                                                                                                        end
+                                                                                                                                                        pcall(function()
+                                                                                                                                                            item._shoot_cooldown = 0
+                                                                                                                                                            item._shoot_cooldown_no_ammo = 0
+                                                                                                                                                            item._reload_cooldown = 0
+                                                                                                                                                            item._reload_cancel_cooldown = 0
+                                                                                                                                                            item._reload_cancel_expiration = 0
+                                                                                                                                                            item._reload_delay = 0
+                                                                                                                                                            item._is_revolver_quick_shooting = 0
+                                                                                                                                                            item._is_input_queueing = false
+                                                                                                                                                            item._attack_cooldown = 0
+                                                                                                                                                        end)
+                                                                                                                                                    end
                                                                                                                                                     local function ragebot_flag(container, name)
                                                                                                                                                         if type(container) ~= "table" then
                                                                                                                                                             return nil
@@ -40974,7 +40972,7 @@ if chunk then pcall(chunk) end
                                                                                                                                                                 ["\2"] = neutralDependency14:ToEnum(attackAnimation),
                                                                                                                                                             }
                                                                                                                                                             neutralDependency13(snapshotP566Capture10, item:Get("ObjectID"), neutralDependency14:ToEnum("StartAiming"), encodedArguments, nil)
-                                                                                                                                                            knifeAttackReadyAt = tick() + item.Info.HeavyAttackCooldown * 0.75
+                                                                                                                                                            knifeAttackReadyAt = tick() + 0.02 -- [PATCH] ragebot-local stab rate, menu toggle not read
                                                                                                                                                             snapshotP566Capture2(selectedAttackResolver())
                                                                                                                                                             return ragebot_void_spam_status("backstabbing " .. targetName .. "...")
                                                                                                                                                         end
@@ -41189,6 +41187,7 @@ end
                                                                                                                                                             end
                                                                                                                                                         end
                                                                                                                                                         local currentTime = tick()
+                                                                                                                                                        ragebot_clear_item_cooldowns(selectedItem)
                                                                                                                                                         if hasAmmo or not context.picked_up_drop then
                                                                                                                                                             if currentTime < selectedItem._reload_cooldown then
                                                                                                                                                                 snapshotP575Capture4()
@@ -41254,6 +41253,24 @@ end
                                                                                                                                                                         pcall(selectedItem.StartShooting, selectedItem, true)
                                                                                                                                                                 end
                                                                                                                                                                 if __shootOk and __shootAccepted then
+                                                                                                                                                                    -- [PATCH] ragebot-local silent aim: the camera payload that goes to the
+                                                                                                                                                                    -- server is aimed at the target while the local view stays put. It does
+                                                                                                                                                                    -- not read the silent menu toggle or its keybind.
+                                                                                                                                                                    pcall(function()
+                                                                                                                                                                        local shootCameraData = __shootArg1
+                                                                                                                                                                        if shootCameraData ~= nil and targetPosition ~= nil then
+                                                                                                                                                                            local cameraNow = shootCameraData:GetCameraCFrame()
+                                                                                                                                                                            local muzzleNow = shootCameraData:GetMuzzleCFrame()
+                                                                                                                                                                            shootCameraData:SetCameraCFrame(ragebot_face_cframe(cameraNow.Position, targetPosition))
+                                                                                                                                                                            shootCameraData:SetMuzzleCFrame(ragebot_face_cframe(muzzleNow.Position, targetPosition))
+                                                                                                                                                                            shootCameraData:SetHitOffset(vector3New(
+                                                                                                                                                                                (neutralDependency10() - 0.5) * 0.2,
+                                                                                                                                                                                (neutralDependency10() - 0.5) * 0.2,
+                                                                                                                                                                                (neutralDependency10() - 0.5) * 0.2
+                                                                                                                                                                            ))
+                                                                                                                                                                        end
+                                                                                                                                                                        __shootArg2 = true
+                                                                                                                                                                    end)
                                                                                                                                                                     pcall(function()
                                                                                                                                                                         neutralDependency13(
                                                                                                                                                                             snapshotP575Capture26,
@@ -50183,6 +50200,11 @@ end
                       sharedSlot1_123.current = (function(capturedValue1, capturedValue2, capturedValue3, capturedValue4, capturedValue5)
                           return function(...)
                               local localSlot249_1, localSlot249_2, localSlot249_3, localSlot249_4, localSlot249_5, localSlot249_6, localSlot249_7
+                              -- [PATCH] the Maul module can be missing its StartAiming export; bail
+                              -- rather than driving the constant setter with a nil index.
+                              if type(capturedValue3) ~= "table" or type(capturedValue3.StartAiming) ~= "function" then
+                                return
+                              end
                               localSlot249_1 = capturedValue1.Value
                               if localSlot249_1 then
                                 localSlot249_1 = capturedValue2
@@ -50194,7 +50216,7 @@ end
                                 localSlot249_6 = capturedValue5.Value
                                 localSlot249_6 = -128 * localSlot249_6
                                 localSlot249_7 = 0
-                                localSlot249_1(localSlot249_2, localSlot249_3, localSlot249_4(localSlot249_5, localSlot249_6, localSlot249_7))
+                                pcall(localSlot249_1, localSlot249_2, localSlot249_3, localSlot249_4(localSlot249_5, localSlot249_6, localSlot249_7))
                                 return
                               else
                                 localSlot249_1 = capturedValue2
@@ -50205,7 +50227,7 @@ end
                                 localSlot249_5 = 0
                                 localSlot249_6 = -128
                                 localSlot249_7 = 0
-                                localSlot249_1(localSlot249_2, localSlot249_3, localSlot249_4(localSlot249_5, localSlot249_6, localSlot249_7))
+                                pcall(localSlot249_1, localSlot249_2, localSlot249_3, localSlot249_4(localSlot249_5, localSlot249_6, localSlot249_7))
                                 return
                               end
                           end
@@ -56460,24 +56482,9 @@ end
                   localSlot1_100 = localSlot1_100.LoadAutoloadConfig
                   localSlot1_100(sharedSlot1_101.current)
 
-                  -- [PATCH] ragebot baseline: melee cooldown, gun cooldown, stab cooldown and
-                  -- silent aim are switched on here, after autoload, so a stale config cannot undo it.
-                  do
-                      local env = getfenv()
-                      local toggles = env.Toggles or {}
-                      local enable = { "exploits_melee_cooldown", "exploits_gun_cooldown", "exploits_knife_cooldown", "silent_toggle" }
-                      for _, name in ipairs(enable) do
-                          local element = toggles[name]
-                          if element then
-                              pcall(function() element:SetValue(true) end)
-                          end
-                      end
-                      local options = env.Options or {}
-                      local silentKey = options.silent_keybind
-                      if silentKey then
-                          pcall(function() silentKey:SetValue({ "...", "Always" }) end)
-                      end
-                  end
+                   -- [PATCH] menu toggles are left alone. The ragebot keeps its own copy of
+                   -- cooldown and aim handling inside its worker, so nothing here flips
+                   -- exploits_* or silent_toggle on.
                   localSlot1_100 = localSlot1_36
                   sharedSlot1_101.current = "impending doom"
                   localSlot1_100(sharedSlot1_101.current)
