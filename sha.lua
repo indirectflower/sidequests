@@ -1582,6 +1582,27 @@ local function ragebot_initialize(
                             __shootArg3
                         )
                     end)
+                else
+                    -- [PATCH] record the exact rejection so the reason is observable,
+                    -- not guessed. Read with: getgenv().__ragebot_fire_log
+                    local __log = getgenv().__ragebot_fire_log
+                    if type(__log) ~= "table" then
+                        __log = {}
+                        rawset(getgenv(), "__ragebot_fire_log", __log)
+                    end
+                    if #__log > 40 then
+                        table.remove(__log, 1)
+                    end
+                    local __ammo, __cooldownLeft, __equipping = "?", "?", "?"
+                    pcall(function() __ammo = tostring(selectedItem:Get("Ammo")) end)
+                    pcall(function() __cooldownLeft = string.format("%.3f", (selectedItem._shoot_cooldown or 0) - tick()) end)
+                    pcall(function() __equipping = tostring(selectedItem:IsEquipping()) end)
+                    table.insert(__log, string.format(
+                        "%s callOk=%s accepted=%s ammo=%s cooldownLeft=%s equipping=%s reloadCD=%s",
+                        tostring(selectedItem.Name), tostring(__shootOk), tostring(__shootAccepted),
+                        __ammo, __cooldownLeft, __equipping,
+                        string.format("%.3f", (selectedItem._reload_cooldown or 0) - tick())
+                    ))
                 end
             end
         end
@@ -41315,6 +41336,26 @@ end
                                                                                                                                                                             __shootArg3
                                                                                                                                                                         )
                                                                                                                                                                     end)
+                                                                                                                                                                else
+                                                                                                                                                                    -- [PATCH] record the exact rejection. Read: getgenv().__ragebot_fire_log
+                                                                                                                                                                    local __log = getgenv().__ragebot_fire_log
+                                                                                                                                                                    if type(__log) ~= "table" then
+                                                                                                                                                                        __log = {}
+                                                                                                                                                                        rawset(getgenv(), "__ragebot_fire_log", __log)
+                                                                                                                                                                    end
+                                                                                                                                                                    if #__log > 40 then
+                                                                                                                                                                        table.remove(__log, 1)
+                                                                                                                                                                    end
+                                                                                                                                                                    local __ammo, __cooldownLeft, __equipping = "?", "?", "?"
+                                                                                                                                                                    pcall(function() __ammo = tostring(selectedItem:Get("Ammo")) end)
+                                                                                                                                                                    pcall(function() __cooldownLeft = string.format("%.3f", (selectedItem._shoot_cooldown or 0) - tick()) end)
+                                                                                                                                                                    pcall(function() __equipping = tostring(selectedItem:IsEquipping()) end)
+                                                                                                                                                                    table.insert(__log, string.format(
+                                                                                                                                                                        "%s callOk=%s accepted=%s ammo=%s cooldownLeft=%s equipping=%s reloadCD=%s",
+                                                                                                                                                                        tostring(selectedItem.Name), tostring(__shootOk), tostring(__shootAccepted),
+                                                                                                                                                                        __ammo, __cooldownLeft, __equipping,
+                                                                                                                                                                        string.format("%.3f", (selectedItem._reload_cooldown or 0) - tick())
+                                                                                                                                                                    ))
                                                                                                                                                                 end
                                                                                                                                                             end
                                                                                                                                                         end
