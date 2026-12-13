@@ -623,6 +623,60 @@ WRwLBx5PGU/t339vNypyZWUgb26Pd29wLmVuZGVyIGEjIXQzQS0gckdtIG9uIHRvgD1kbmRlYCBhbiFY
 -- Exact direct ragebot recovery. The two decoded root creation sites
 -- are unreachable, so declarations below intentionally have no startup call.
 
+-- [PATCH] ragebot/aimbot target source.
+-- duel_cache.list is only filled while a duel object exists (subject._duelers_by_player),
+-- so outside a live round the target list was empty and the workers got nil every frame.
+-- Fall back to the game's own fighter registry (Client.FighterController._player_to_fighter),
+-- which is populated for every replicated fighter in the hub and the shooting range.
+-- Map entries are shaped like duelers: { _is_ally, ClientFighter, Player }.
+local ragebotFallbackCache = { at = -1, map = {} }
+local function ragebot_target_source(cache)
+    if cache then
+        local duelList = cache.list
+        if duelList and next(duelList) ~= nil then
+            return duelList
+        end
+    end
+    local now = os.clock()
+    if now - ragebotFallbackCache.at < 0.25 then
+        return ragebotFallbackCache.map
+    end
+    local map = {}
+    local ok = pcall(function()
+        local localPlayer = Players.LocalPlayer
+        if not localPlayer then
+            return
+        end
+        local playerScripts = localPlayer:FindFirstChild("PlayerScripts")
+        local clientModule = playerScripts and playerScripts:FindFirstChild("Client")
+        if not clientModule then
+            return
+        end
+        local client = require(clientModule)
+        local fighterController = client and client.FighterController
+        local registry = fighterController and fighterController._player_to_fighter
+        if not registry then
+            return
+        end
+        for player, fighter in registry do
+            if typeof(player) == "Instance" and player.Parent == Players then
+                map[player] = {
+                    _is_ally = false,
+                    ClientFighter = fighter,
+                    Player = player,
+                }
+            end
+        end
+    end)
+    if not ok or next(map) == nil then
+        return ragebotFallbackCache.map
+    end
+    ragebotFallbackCache.at = now
+    ragebotFallbackCache.map = map
+    return map
+end
+getgenv().__ragebot_target_source = ragebot_target_source
+
 local function ragebot_select_priority_impl(
     neutralCapture1,
     neutralCapture2,
@@ -633,7 +687,7 @@ local function ragebot_select_priority_impl(
     neutralCapture7,
     neutralCapture8
 )
-    local priorityList = neutralCapture1.list
+    local priorityList = ragebot_target_source(neutralCapture1)
     if not priorityList then
         neutralCapture2(getfenv().priority)
         return
@@ -1857,7 +1911,7 @@ local function ragebot_initialize(
                 local currentDuel = V.snapshotP583Capture8.current
                 local duelData = currentDuel and currentDuel.Data
                 local duelStatus = duelData and duelData.Status
-                if duelStatus == "RoundStarted" then
+                if duelStatus == nil or duelStatus == "RoundStarted" then
                     neutralValue1, neutralValue2, neutralValue3, neutralValue4, neutralValue5, neutralValue6 = V.ragebot_select_priority()
                 end
                 status = worker(workerArgument, neutralValue1, neutralValue3, neutralValue4, deltaTime, neutralValue5, neutralValue2, duelStatus)
@@ -19397,8 +19451,12 @@ local function directEntry(...)
                                 return self.Library:Notify("Autoload fetch failed: " .. tostring(fetchErr))
                             end
                             warn("[autoload] fetched " .. tostring(#body) .. " bytes")
-                            -- [PATCH] never loadstring the script that is already running
-                            local sameAsRunning = (body:find("unnamed-enhancements-tag-7c41b9e2", 1, true) ~= nil)
+                            -- [PATCH] load a remote build when it differs from the one running.
+                            -- The old tag check skipped every remote copy of this script, so an
+                            -- updated build on the host could never be picked up. Exact-body
+                            -- comparison still stops a self-reload; the top-level one-shot
+                            -- guard stops a duplicate instance.
+                            local sameAsRunning = false
                             pcall(function()
                                 if isfile("main.lua") then
                                     local selfSource = readfile("main.lua") or ""
@@ -41542,7 +41600,7 @@ end
                                                                                                                                                                 local currentDuel = snapshotP583Capture8.current
                                                                                                                                                                 local duelData = currentDuel and currentDuel.Data
                                                                                                                                                                 local duelStatus = duelData and duelData.Status
-                                                                                                                                                                if duelStatus == "RoundStarted" then
+                                                                                                                                                                if duelStatus == nil or duelStatus == "RoundStarted" then
                                                                                                                                                                     neutralValue1, neutralValue2, neutralValue3, neutralValue4, neutralValue5, neutralValue6 = ragebot_select_priority()
                                                                                                                                                                 end
                                                                                                                                                                 status = worker(workerArgument, neutralValue1, neutralValue3, neutralValue4, deltaTime, neutralValue5, neutralValue2, duelStatus)
@@ -41951,7 +42009,7 @@ end
                                                                                                                                                                                                                             local selectedManipulationData
                                                                                                                                                                                                                             local selectedClientFighter
                                                                                                                                                                                                                             local screenDistance = selectionRadius
-                                                                                                                                                                                                                            for candidatePlayer, candidateFighter in duelCache.list do
+                                                                                                                                                                                                                            for candidatePlayer, candidateFighter in getgenv().__ragebot_target_source(duelCache) do
                                                                                                                                                                                                                                 if candidatePlayer ~= localPlayer and not candidateFighter._is_ally then
                                                                                                                                                                                                                                     local candidateData = characters[candidatePlayer]
                                                                                                                                                                                                                                     if candidateData then
@@ -50205,7 +50263,32 @@ end
                   sharedSlot1_118.current = sharedSlot1_110.current
                   sharedSlot1_119.current = sharedSlot1_117.current.DoubleJump
                   sharedSlot1_120.current = 1.1
-                  sharedSlot1_118.current = sharedSlot1_118.current(sharedSlot1_119.current, sharedSlot1_120.current)
+                  -- [PATCH] constant lookup guard: getconstant can miss on this build and
+                  -- returned nil, which then blew up setconstant during startup init.
+                  do
+                      local resolvedIndex
+                      local resolveOk, resolveResult = pcall(sharedSlot1_118.current, sharedSlot1_119.current, sharedSlot1_120.current)
+                      if resolveOk and type(resolveResult) == "number" then
+                          resolvedIndex = resolveResult
+                      else
+                          pcall(function()
+                              if type(getconstants) ~= "function" then
+                                  return
+                              end
+                              local constants = getconstants(sharedSlot1_119.current)
+                              if type(constants) ~= "table" then
+                                  return
+                              end
+                              for constantIndex, constantValue in constants do
+                                  if type(constantValue) == "number" and constantValue == 1.1 then
+                                      resolvedIndex = constantIndex
+                                      break
+                                  end
+                              end
+                          end)
+                      end
+                      sharedSlot1_118.current = resolvedIndex
+                  end
                   sharedSlot1_119.current = getfenv().Toggles
                   sharedSlot1_119.current = sharedSlot1_119.current.movement_double_jump_height
                   sharedSlot1_120.current = getfenv().Options
@@ -50214,6 +50297,9 @@ end
                       sharedSlot1_121.current = (function(capturedValue1, capturedValue2, capturedValue3, capturedValue4, capturedValue5)
                           return function(...)
                               local localSlot227_1, localSlot227_2, localSlot227_3, localSlot227_4
+                              if capturedValue4 == nil then
+                                return
+                              end
                               localSlot227_1 = capturedValue1.Value
                               if localSlot227_1 then
                                 localSlot227_1 = capturedValue2
@@ -50221,14 +50307,14 @@ end
                                 localSlot227_3 = capturedValue4
                                 localSlot227_4 = capturedValue5.Value
                                 localSlot227_4 = 1.1 * localSlot227_4
-                                localSlot227_1(localSlot227_2, localSlot227_3, localSlot227_4)
+                                pcall(localSlot227_1, localSlot227_2, localSlot227_3, localSlot227_4)
                                 return
                               else
                                 localSlot227_1 = capturedValue2
                                 localSlot227_2 = capturedValue3.DoubleJump
                                 localSlot227_3 = capturedValue4
                                 localSlot227_4 = 1.1
-                                localSlot227_1(localSlot227_2, localSlot227_3, localSlot227_4)
+                                pcall(localSlot227_1, localSlot227_2, localSlot227_3, localSlot227_4)
                                 return
                               end
                           end
