@@ -41235,6 +41235,7 @@ end
                                                                                                                                                     local ragebot_v3_terrain = workspace.Terrain
                                                                                                                                                     local ragebot_v3_fire_after = 0
                                                                                                                                                     local ragebot_v3_last_target = nil
+                                                                                                                                                    local ragebot_v3_last_part = nil
 
                                                                                                                                                     local function ragebot_v3_offset(mode, item)
                                                                                                                                                         if mode == "knife" then
@@ -41256,11 +41257,16 @@ end
                                                                                                                                                         local targetPosition = targetPart.Position
                                                                                                                                                         local standPosition = targetPosition + ragebot_v3_offset(mode, item)
                                                                                                                                                         ragebot_store_value3(ragebot_face_cframe(standPosition, targetPosition))
-                                                                                                                                                        -- re-assert the placement every tick, but only reset the shot timer when the
-                                                                                                                                                        -- target actually changes, so a held target keeps firing instead of stalling.
-                                                                                                                                                        if ragebot_v3_last_target == nil or (ragebot_v3_last_target - targetPosition).Magnitude > 0.5 then
+                                                                                                                                                        -- the shot timer is keyed to the target part, not to its position: a moving
+                                                                                                                                                        -- target keeps the same part, so the delay is not reset every frame.
+                                                                                                                                                        if ragebot_v3_last_part ~= targetPart then
+                                                                                                                                                            ragebot_v3_last_part = targetPart
                                                                                                                                                             ragebot_v3_last_target = targetPosition
                                                                                                                                                             ragebot_v3_fire_after = tick() + 0.05
+                                                                                                                                                        end
+                                                                                                                                                        -- stall guard: never hold the trigger longer than a third of a second.
+                                                                                                                                                        if tick() > ragebot_v3_fire_after + 0.3 then
+                                                                                                                                                            ragebot_v3_fire_after = 0
                                                                                                                                                         end
                                                                                                                                                         pcall(function()
                                                                                                                                                             neutralDependency19(8)
