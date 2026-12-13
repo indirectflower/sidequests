@@ -21462,88 +21462,7 @@ local function directEntry(...)
         sharedSlot1_97.current.Text = "no spread"
         sharedSlot1_97.current.Default = false
         sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
-        sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
-        sharedSlot1_96.current = "exploits_faster_reload"
-        sharedSlot1_97.current = {}
-        sharedSlot1_97.current.Text = 'faster reload'
-        sharedSlot1_97.current.Default = false
-        getgenv().__fe_faster_reload_toggle = sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
-        getgenv().__fe_faster_reload_toggle.OnChanged(getgenv().__fe_faster_reload_toggle, function(value)
-            getgenv().__fe_faster_reload_enabled = value
-        end)
-        if type(getgenv().__fe_faster_reload_connection) == 'table' then
-            pcall(getgenv().__fe_faster_reload_connection.Disconnect, getgenv().__fe_faster_reload_connection)
-        end
-        getgenv().__fe_faster_reload_enabled = false
-        getgenv().__fe_faster_reload_connection = trackRuntimeConnection(game:GetService('RunService').Heartbeat:Connect(function()
-            if not getgenv().__fe_faster_reload_enabled then
-                return
-            end
-
-            local controller = getgenv().__fe_fighter_controller
-            if not controller then
-                local player = game:GetService('Players').LocalPlayer
-                local player_scripts = player and player:FindFirstChild('PlayerScripts')
-                local controllers = player_scripts and player_scripts:FindFirstChild('Controllers')
-                local module = controllers and controllers:FindFirstChild('FighterController')
-                if not module and player_scripts then
-                    module = player_scripts:FindFirstChild('FighterController', true)
-                end
-                if not module then
-                    local modules = game:GetService('ReplicatedStorage'):FindFirstChild('Modules')
-                    module = modules and modules:FindFirstChild('FighterController')
-                end
-                if not module then
-                    return
-                end
-
-                local loaded_ok, loaded = pcall(require, module)
-                if not loaded_ok or type(loaded) ~= 'table' then
-                    return
-                end
-
-                controller = loaded
-                getgenv().__fe_fighter_controller = controller
-            end
-
-            local now = tick()
-            if now < (getgenv().__fe_faster_reload_guard or 0) then
-                return
-            end
-
-            local fighter = controller.LocalFighter
-            local item = fighter and fighter.EquippedItem
-            if not item then
-                return
-            end
-
-            local cooldown = item._reload_cooldown
-            if not cooldown or now >= cooldown then
-                return
-            end
-
-            local max_ammo = item.Info and item.Info.MaxAmmo
-            local ammo_ok, ammo = pcall(item.Get, item, 'Ammo')
-            if not ammo_ok then
-                ammo = item.Data and item.Data.Ammo
-            end
-            if not max_ammo or not ammo or ammo < max_ammo then
-                return
-            end
-
-            getgenv().__fe_faster_reload_guard = now + 0.05
-
-            item._reload_cooldown = 0
-
-            local slot = item.Data and item.Data.ItemIndex
-            if slot ~= 1 and slot ~= 2 then
-                return
-            end
-
-            pcall(fighter.EquipItem, fighter, slot == 1 and 2 or 1)
-            pcall(fighter.EquipItem, fighter, slot)
-        end))
+        -- [PATCH] faster reload removed: the slot bounce desynced the item state.
         sharedSlot1_95.current = sharedSlot1_93.current
         sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
         sharedSlot1_96.current = "exploits_full_auto"
@@ -41314,6 +41233,8 @@ end
                                                                                                                                                     local ragebot_v3_knife_offset = vector3New(-3, 0, 0)
                                                                                                                                                     local ragebot_v3_melee_offset = vector3New(0, 0, 0)
                                                                                                                                                     local ragebot_v3_terrain = workspace.Terrain
+                                                                                                                                                    local ragebot_v3_fire_after = 0
+                                                                                                                                                    local ragebot_v3_last_target = nil
 
                                                                                                                                                     local function ragebot_v3_offset(mode, item)
                                                                                                                                                         if mode == "knife" then
@@ -41335,6 +41256,12 @@ end
                                                                                                                                                         local targetPosition = targetPart.Position
                                                                                                                                                         local standPosition = targetPosition + ragebot_v3_offset(mode, item)
                                                                                                                                                         ragebot_store_value3(ragebot_face_cframe(standPosition, targetPosition))
+                                                                                                                                                        -- re-assert the placement every tick, but only reset the shot timer when the
+                                                                                                                                                        -- target actually changes, so a held target keeps firing instead of stalling.
+                                                                                                                                                        if ragebot_v3_last_target == nil or (ragebot_v3_last_target - targetPosition).Magnitude > 0.5 then
+                                                                                                                                                            ragebot_v3_last_target = targetPosition
+                                                                                                                                                            ragebot_v3_fire_after = tick() + 0.05
+                                                                                                                                                        end
                                                                                                                                                         pcall(function()
                                                                                                                                                             neutralDependency19(8)
                                                                                                                                                             neutralDependency20(humanoidRootPart, "PhysicsRepRootPart", ragebot_v3_terrain)
@@ -41352,11 +41279,28 @@ end
                                                                                                                                                         return true
                                                                                                                                                     end
 
+                                                                                                                                                    local function ragebot_v3_note(line)
+                                                                                                                                                        local log = getgenv().__ragebot_v3_log
+                                                                                                                                                        if type(log) ~= "table" then
+                                                                                                                                                            log = {}
+                                                                                                                                                            rawset(getgenv(), "__ragebot_v3_log", log)
+                                                                                                                                                        end
+                                                                                                                                                        if #log > 30 then
+                                                                                                                                                            table.remove(log, 1)
+                                                                                                                                                        end
+                                                                                                                                                        table.insert(log, line)
+                                                                                                                                                    end
+
                                                                                                                                                     local function ragebot_v3_gun_volley(item)
+                                                                                                                                                        if tick() < ragebot_v3_fire_after then
+                                                                                                                                                            return false
+                                                                                                                                                        end
                                                                                                                                                         ragebot_clear_item_cooldowns(item)
                                                                                                                                                         local attempts = math.max(1, shootAttempts or 1)
+                                                                                                                                                        local fired = 0
                                                                                                                                                         for _ = 1, attempts do
                                                                                                                                                             if not ragebot_take_fire_token() then
+                                                                                                                                                                ragebot_v3_note("token denied")
                                                                                                                                                                 break
                                                                                                                                                             end
                                                                                                                                                             local ok, accepted, action, arg1, arg2, arg3 = pcall(item.StartShooting, item)
@@ -41364,11 +41308,19 @@ end
                                                                                                                                                                 ok, accepted, action, arg1, arg2, arg3 = pcall(item.StartShooting, item, true)
                                                                                                                                                             end
                                                                                                                                                             if ok and accepted then
-                                                                                                                                                                pcall(function()
+                                                                                                                                                                local sent, sendErr = pcall(function()
                                                                                                                                                                     neutralDependency13(useItemRemote, item:Get("ObjectID"), item:ToEnum(action), arg1, arg2, arg3)
                                                                                                                                                                 end)
+                                                                                                                                                                fired = fired + 1
+                                                                                                                                                                ragebot_v3_note(string.format("%s fired action=%s remote=%s %s", tostring(item.Name), tostring(action), tostring(sent), tostring(sendErr)))
+                                                                                                                                                            else
+                                                                                                                                                                local ammo, equipping = "?", "?"
+                                                                                                                                                                pcall(function() ammo = tostring(item:Get("Ammo")) end)
+                                                                                                                                                                pcall(function() equipping = tostring(item:IsEquipping()) end)
+                                                                                                                                                                ragebot_v3_note(string.format("%s refused ok=%s accepted=%s ammo=%s equipping=%s", tostring(item.Name), tostring(ok), tostring(accepted), ammo, equipping))
                                                                                                                                                             end
                                                                                                                                                         end
+                                                                                                                                                        return fired > 0
                                                                                                                                                     end
 
                                                                                                                                                     local function ragebot_v3_pick_gun(weaponItems)
@@ -41399,7 +41351,9 @@ end
                                                                                                                                                             return "equipping " .. tostring(item.Name)
                                                                                                                                                         end
                                                                                                                                                         ragebot_v3_place(targetPart, "gun", item)
-                                                                                                                                                        ragebot_v3_gun_volley(item)
+                                                                                                                                                        if not ragebot_v3_gun_volley(item) then
+                                                                                                                                                            return "tp..."
+                                                                                                                                                        end
                                                                                                                                                         return "shooting " .. tostring(targetName or "target")
                                                                                                                                                     end
 
@@ -41411,6 +41365,9 @@ end
                                                                                                                                                             return "equipping " .. tostring(item.Name)
                                                                                                                                                         end
                                                                                                                                                         local targetPosition = ragebot_v3_place(targetPart, "melee", item)
+                                                                                                                                                        if tick() < ragebot_v3_fire_after then
+                                                                                                                                                            return "tp..."
+                                                                                                                                                        end
                                                                                                                                                         ragebot_clear_item_cooldowns(item)
                                                                                                                                                         local attempts = math.max(1, shootAttempts or 1)
                                                                                                                                                         for _ = 1, attempts do
@@ -41450,6 +41407,9 @@ end
                                                                                                                                                             return "equipping " .. tostring(item.Name)
                                                                                                                                                         end
                                                                                                                                                         local targetPosition = ragebot_v3_place(targetPart, "knife", item)
+                                                                                                                                                        if tick() < ragebot_v3_fire_after then
+                                                                                                                                                            return "tp..."
+                                                                                                                                                        end
                                                                                                                                                         ragebot_clear_item_cooldowns(item)
                                                                                                                                                         local attempts = math.max(1, shootAttempts or 1)
                                                                                                                                                         for _ = 1, attempts do
