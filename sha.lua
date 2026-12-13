@@ -41306,7 +41306,184 @@ end
                                                                                                                                                         end
                                                                                                                                                         return ragebot_void_spam_status("killing " .. targetName .. "...")
                                                                                                                                                     end
-                                                                                                                                                    local ragebotWorker = ragebot_run_weapon_attack
+                                                                                                                                                    -- [PATCH] ragebot v3: teleport, then shoot. No camera work, no aim payload
+                                                                                                                                                    -- rewrite, no resolver juggling. One teleport point per weapon class and
+                                                                                                                                                    -- repeated shot attempts taken straight from Options.ragebot_shoot_attempts.
+                                                                                                                                                    local ragebot_v3_gun_offset = vector3New(0, 10, 0)
+                                                                                                                                                    local ragebot_v3_shotgun_offset = vector3New(0, 1, 0)
+                                                                                                                                                    local ragebot_v3_knife_offset = vector3New(-3, 0, 0)
+                                                                                                                                                    local ragebot_v3_melee_offset = vector3New(0, 0, 0)
+                                                                                                                                                    local ragebot_v3_terrain = workspace.Terrain
+
+                                                                                                                                                    local function ragebot_v3_offset(mode, item)
+                                                                                                                                                        if mode == "knife" then
+                                                                                                                                                            return ragebot_v3_knife_offset
+                                                                                                                                                        end
+                                                                                                                                                        if mode == "melee" then
+                                                                                                                                                            return ragebot_v3_melee_offset
+                                                                                                                                                        end
+                                                                                                                                                        if type(item) == "table" and type(item.Name) == "string" then
+                                                                                                                                                            local lowerName = string.lower(item.Name)
+                                                                                                                                                            if lowerName == "shorty" or lowerName == "shotgun" then
+                                                                                                                                                                return ragebot_v3_shotgun_offset
+                                                                                                                                                            end
+                                                                                                                                                        end
+                                                                                                                                                        return ragebot_v3_gun_offset
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_place(targetPart, mode, item)
+                                                                                                                                                        local targetPosition = targetPart.Position
+                                                                                                                                                        local standPosition = targetPosition + ragebot_v3_offset(mode, item)
+                                                                                                                                                        ragebot_store_value3(ragebot_face_cframe(standPosition, targetPosition))
+                                                                                                                                                        pcall(function()
+                                                                                                                                                            neutralDependency19(8)
+                                                                                                                                                            neutralDependency20(humanoidRootPart, "PhysicsRepRootPart", ragebot_v3_terrain)
+                                                                                                                                                        end)
+                                                                                                                                                        return targetPosition
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_equipped(item)
+                                                                                                                                                        if neutralDependency11.EquippedItem ~= item then
+                                                                                                                                                            pcall(function()
+                                                                                                                                                                task.spawn(neutralDependency11.EquipItem, neutralDependency11, item.Data.ItemIndex)
+                                                                                                                                                            end)
+                                                                                                                                                            return false
+                                                                                                                                                        end
+                                                                                                                                                        return true
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_gun_volley(item)
+                                                                                                                                                        ragebot_clear_item_cooldowns(item)
+                                                                                                                                                        local attempts = math.max(1, shootAttempts or 1)
+                                                                                                                                                        for _ = 1, attempts do
+                                                                                                                                                            if not ragebot_take_fire_token() then
+                                                                                                                                                                break
+                                                                                                                                                            end
+                                                                                                                                                            local ok, accepted, action, arg1, arg2, arg3 = pcall(item.StartShooting, item)
+                                                                                                                                                            if ok and not accepted then
+                                                                                                                                                                ok, accepted, action, arg1, arg2, arg3 = pcall(item.StartShooting, item, true)
+                                                                                                                                                            end
+                                                                                                                                                            if ok and accepted then
+                                                                                                                                                                pcall(function()
+                                                                                                                                                                    neutralDependency13(useItemRemote, item:Get("ObjectID"), item:ToEnum(action), arg1, arg2, arg3)
+                                                                                                                                                                end)
+                                                                                                                                                            end
+                                                                                                                                                        end
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_pick_gun(weaponItems)
+                                                                                                                                                        if type(weaponItems) ~= "table" then
+                                                                                                                                                            return nil
+                                                                                                                                                        end
+                                                                                                                                                        local fallback
+                                                                                                                                                        for _, item in ipairs(weaponItems) do
+                                                                                                                                                            if type(item) == "table" and type(item.Info) == "table" and item.Info.Type ~= "Melee" then
+                                                                                                                                                                fallback = fallback or item
+                                                                                                                                                                if neutralDependency11.EquippedItem == item then
+                                                                                                                                                                    return item
+                                                                                                                                                                end
+                                                                                                                                                            end
+                                                                                                                                                        end
+                                                                                                                                                        return fallback
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_gun(weaponItems, targetPart, neutralValue3, targetEntity, deltaTime, targetName)
+                                                                                                                                                        if not targetPart then
+                                                                                                                                                            return "no target"
+                                                                                                                                                        end
+                                                                                                                                                        local item = ragebot_v3_pick_gun(weaponItems)
+                                                                                                                                                        if not item then
+                                                                                                                                                            return "no gun"
+                                                                                                                                                        end
+                                                                                                                                                        if not ragebot_v3_equipped(item) then
+                                                                                                                                                            return "equipping " .. tostring(item.Name)
+                                                                                                                                                        end
+                                                                                                                                                        ragebot_v3_place(targetPart, "gun", item)
+                                                                                                                                                        ragebot_v3_gun_volley(item)
+                                                                                                                                                        return "shooting " .. tostring(targetName or "target")
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_melee(item, targetPart, neutralValue3, targetEntity, deltaTime, targetName)
+                                                                                                                                                        if not targetPart or type(item) ~= "table" then
+                                                                                                                                                            return "no target"
+                                                                                                                                                        end
+                                                                                                                                                        if not ragebot_v3_equipped(item) then
+                                                                                                                                                            return "equipping " .. tostring(item.Name)
+                                                                                                                                                        end
+                                                                                                                                                        local targetPosition = ragebot_v3_place(targetPart, "melee", item)
+                                                                                                                                                        ragebot_clear_item_cooldowns(item)
+                                                                                                                                                        local attempts = math.max(1, shootAttempts or 1)
+                                                                                                                                                        for _ = 1, attempts do
+                                                                                                                                                            if not ragebot_take_fire_token() then
+                                                                                                                                                                break
+                                                                                                                                                            end
+                                                                                                                                                            pcall(function()
+                                                                                                                                                                local keys = item.ViewModel:GetAnimationKeys("Attack")
+                                                                                                                                                                local count = #keys
+                                                                                                                                                                if count == 0 then
+                                                                                                                                                                    return
+                                                                                                                                                                end
+                                                                                                                                                                item._attack_num = (item._attack_num or 0) % count + 1
+                                                                                                                                                                local attackAnimation = "Attack" .. item._attack_num
+                                                                                                                                                                local attackTransform = targetPart.CFrame * neutralDependency9(0, 0, 3)
+                                                                                                                                                                local encodedPosition = {
+                                                                                                                                                                    ["\0"] = neutralDependency15(attackTransform),
+                                                                                                                                                                    ["\1"] = neutralDependency15(attackTransform + Vector3.one * 0.01),
+                                                                                                                                                                    ["\2"] = targetPart,
+                                                                                                                                                                    ["\3"] = neutralDependency15(neutralDependency9(0, 0, 0)),
+                                                                                                                                                                }
+                                                                                                                                                                local encodedArguments = {
+                                                                                                                                                                    ["\1"] = encodedPosition,
+                                                                                                                                                                    ["\2"] = neutralDependency14:ToEnum(attackAnimation),
+                                                                                                                                                                }
+                                                                                                                                                                neutralDependency13(useItemRemote, item:Get("ObjectID"), neutralDependency14:ToEnum("StartShooting"), encodedArguments, nil)
+                                                                                                                                                            end)
+                                                                                                                                                        end
+                                                                                                                                                        return "melee " .. tostring(targetName or "target")
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_v3_knife(item, targetPart, neutralValue3, targetEntity, deltaTime, targetName)
+                                                                                                                                                        if not targetPart or type(item) ~= "table" then
+                                                                                                                                                            return "no target"
+                                                                                                                                                        end
+                                                                                                                                                        if not ragebot_v3_equipped(item) then
+                                                                                                                                                            return "equipping " .. tostring(item.Name)
+                                                                                                                                                        end
+                                                                                                                                                        local targetPosition = ragebot_v3_place(targetPart, "knife", item)
+                                                                                                                                                        ragebot_clear_item_cooldowns(item)
+                                                                                                                                                        local attempts = math.max(1, shootAttempts or 1)
+                                                                                                                                                        for _ = 1, attempts do
+                                                                                                                                                            if not ragebot_take_fire_token() then
+                                                                                                                                                                break
+                                                                                                                                                            end
+                                                                                                                                                            pcall(function()
+                                                                                                                                                                local keys = item.ViewModel:GetAnimationKeys("HeavyAttack")
+                                                                                                                                                                local count = #keys
+                                                                                                                                                                if count == 0 then
+                                                                                                                                                                    return
+                                                                                                                                                                end
+                                                                                                                                                                item._heavy_attack_num = (item._heavy_attack_num or 0) % count + 1
+                                                                                                                                                                local attackAnimation = "HeavyAttack" .. item._heavy_attack_num
+                                                                                                                                                                local attackTransform = targetPart.CFrame * neutralDependency9(0, 0, 3)
+                                                                                                                                                                local encodedPosition = {
+                                                                                                                                                                    ["\0"] = neutralDependency15(attackTransform),
+                                                                                                                                                                    ["\1"] = neutralDependency15(attackTransform + Vector3.one * 0.01),
+                                                                                                                                                                    ["\2"] = targetPart,
+                                                                                                                                                                    ["\3"] = neutralDependency15(neutralDependency9(0, 0, 0)),
+                                                                                                                                                                }
+                                                                                                                                                                local encodedArguments = {
+                                                                                                                                                                    ["\1"] = encodedPosition,
+                                                                                                                                                                    ["\2"] = neutralDependency14:ToEnum(attackAnimation),
+                                                                                                                                                                }
+                                                                                                                                                                neutralDependency13(useItemRemote, item:Get("ObjectID"), neutralDependency14:ToEnum("StartAiming"), encodedArguments, nil)
+                                                                                                                                                            end)
+                                                                                                                                                        end
+                                                                                                                                                        return "knife " .. tostring(targetName or "target")
+                                                                                                                                                    end
+
+                                                                                                                                                    attackWorker = ragebot_v3_knife
+                                                                                                                                                    targetWorker = ragebot_v3_melee
+                                                                                                                                                    local ragebotWorker = ragebot_v3_gun
                                                                                                                                                     local characters = context.characters
                                                                                                                                                     local snapshotP576Capture2 = characters
                                                                                                                                                     local function ragebot_resolve_enemy_target(player, playerData)
