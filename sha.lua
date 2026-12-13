@@ -1565,8 +1565,24 @@ local function ragebot_initialize(
                 if selectedItem.Name == "Revolver" then
                     encodedArguments["\3"] = true
                 end
-                local __ueInput = pcall(function() selectedItem:Input("StartShooting") end)
-                if not __ueInput then neutralDependency13(V.snapshotP575Capture26, selectedItem:Get("ObjectID"), neutralDependency14:ToEnum("StartShooting"), encodedArguments, nil) end
+                -- [PATCH] shoot through the item's own StartShooting path, the same way a
+                -- real click does. StartShooting advances cooldown/ammo/animation and returns
+                -- (true, action, CameraData, isFullyAiming, quickShot); the remote is then fed
+                -- exactly like ClientItem.Input does, instead of a hand-built payload table.
+                local __shootOk, __shootAccepted, __shootAction, __shootArg1, __shootArg2, __shootArg3 =
+                    pcall(selectedItem.StartShooting, selectedItem)
+                if __shootOk and __shootAccepted then
+                    pcall(function()
+                        neutralDependency13(
+                            V.snapshotP575Capture26,
+                            selectedItem:Get("ObjectID"),
+                            selectedItem:ToEnum(__shootAction),
+                            __shootArg1,
+                            __shootArg2,
+                            __shootArg3
+                        )
+                    end)
+                end
             end
         end
         return "killing " .. targetName .. "..."
@@ -41260,8 +41276,21 @@ end
                                                                                                                                                                 if selectedItem.Name == "Revolver" then
                                                                                                                                                                     encodedArguments["\3"] = true
                                                                                                                                                                 end
-                                                                                                                                                                local __ueInput = pcall(function() selectedItem:Input("StartShooting") end)
-                                                                                                                    if not __ueInput then neutralDependency13(snapshotP575Capture26, selectedItem:Get("ObjectID"), neutralDependency14:ToEnum("StartShooting"), encodedArguments, nil) end
+                                                                                                                                                                -- [PATCH] real StartShooting path, remote fed like ClientItem.Input does
+                                                                                                                                                                local __shootOk, __shootAccepted, __shootAction, __shootArg1, __shootArg2, __shootArg3 =
+                                                                                                                                                                    pcall(selectedItem.StartShooting, selectedItem)
+                                                                                                                                                                if __shootOk and __shootAccepted then
+                                                                                                                                                                    pcall(function()
+                                                                                                                                                                        neutralDependency13(
+                                                                                                                                                                            snapshotP575Capture26,
+                                                                                                                                                                            selectedItem:Get("ObjectID"),
+                                                                                                                                                                            selectedItem:ToEnum(__shootAction),
+                                                                                                                                                                            __shootArg1,
+                                                                                                                                                                            __shootArg2,
+                                                                                                                                                                            __shootArg3
+                                                                                                                                                                        )
+                                                                                                                                                                    end)
+                                                                                                                                                                end
                                                                                                                                                             end
                                                                                                                                                         end
                                                                                                                                                         return ragebot_void_spam_status("killing " .. targetName .. "...")
