@@ -21604,6 +21604,27 @@ local function directEntry(...)
         sharedSlot1_97.current.Rounding = 0
         sharedSlot1_97.current.Compact = true
         sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
+        -- [PATCH] stab cooldown: knife heavy attack interval
+        sharedSlot1_95.current = sharedSlot1_93.current
+        sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
+        sharedSlot1_96.current = "exploits_knife_cooldown"
+        sharedSlot1_97.current = {}
+        sharedSlot1_97.current.Text = "stab cooldown"
+        sharedSlot1_97.current.Tooltip = "scales knife stab interval"
+        sharedSlot1_97.current.Default = false
+        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
+        sharedSlot1_95.current = sharedSlot1_93.current
+        sharedSlot1_94.current = sharedSlot1_93.current.AddSlider
+        sharedSlot1_96.current = "exploits_knife_cooldown_value"
+        sharedSlot1_97.current = {}
+        sharedSlot1_97.current.Text = "stab cooldown"
+        sharedSlot1_97.current.Default = 35
+        sharedSlot1_97.current.Min = 0
+        sharedSlot1_97.current.Max = 100
+        sharedSlot1_97.current.Suffix = "%"
+        sharedSlot1_97.current.Rounding = 0
+        sharedSlot1_97.current.Compact = true
+        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
         local exploits_cooldowns = function()
             local env = getfenv()
             local players = game:GetService("Players")
@@ -21644,6 +21665,7 @@ local function directEntry(...)
                 return loaded
             end
             local melee_base = {}
+            local knife_base = {}
             local dash_base = {}
             local gun_shoot_base = {}
             local gun_burst_base = {}
@@ -21661,6 +21683,8 @@ local function directEntry(...)
                         local dash_scale = (tonumber(flag_value("exploits_dash_cooldown_value")) or 35) / 100
                         local gun_on = flag_on("exploits_gun_cooldown")
                         local gun_scale = (tonumber(flag_value("exploits_gun_cooldown_value")) or 35) / 100
+                        local knife_on = flag_on("exploits_knife_cooldown")
+                        local knife_scale = (tonumber(flag_value("exploits_knife_cooldown_value")) or 35) / 100
                         if melee_scale > 1 then
                             melee_scale = 1
                         end
@@ -21673,6 +21697,9 @@ local function directEntry(...)
                         if gun_scale < 0.05 then
                             gun_scale = 0.05
                         end
+                        if knife_scale < 0.05 then
+                            knife_scale = 0.05
+                        end
                         for _, item in ipairs(items) do
                             local info = item.Info
                             if type(info) == "table" then
@@ -21681,6 +21708,16 @@ local function directEntry(...)
                                         melee_base[item] = info.AttackCooldown
                                     end
                                     info.AttackCooldown = melee_on and melee_base[item] * melee_scale or melee_base[item]
+                                end
+                                if item.Name == "Knife" and type(info.HeavyAttackCooldown) == "number" then
+                                    if knife_base[item] == nil then
+                                        knife_base[item] = info.HeavyAttackCooldown
+                                    end
+                                    if knife_on then
+                                        info.HeavyAttackCooldown = math.max(knife_base[item] * knife_scale, 0.02)
+                                    else
+                                        info.HeavyAttackCooldown = knife_base[item]
+                                    end
                                 end
                                 if type(info.DashCooldown) == "number" then
                                     if dash_base[item] == nil then
@@ -21760,22 +21797,6 @@ local function directEntry(...)
         sharedSlot1_97.current.Default = true
         sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
         sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
-        sharedSlot1_96.current = "ragebot_bait"
-        sharedSlot1_97.current = {}
-        sharedSlot1_97.current.Text = "bait"
-        sharedSlot1_97.current.Default = false
-        sharedSlot1_97.current.Tooltip = "holds a shootable decoy so their shot lands on nothing, then translocates onto them"
-        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
-        sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
-        sharedSlot1_96.current = "ragebot_economize"
-        sharedSlot1_97.current = {}
-        sharedSlot1_97.current.Text = "economize"
-        sharedSlot1_97.current.Default = false
-        sharedSlot1_97.current.Tooltip = "stops wasting ammo: one packet per volley and no shots through cover"
-        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
-        sharedSlot1_95.current = sharedSlot1_93.current
         sharedSlot1_94.current = sharedSlot1_93.current.AddDependencyBox
         sharedSlot1_94.current = sharedSlot1_94.current(sharedSlot1_95.current)
         sharedSlot1_96.current = sharedSlot1_94.current
@@ -21813,61 +21834,6 @@ local function directEntry(...)
         sharedSlot1_98.current.Suffix = "s"
         sharedSlot1_98.current.Tooltip = "the amount of time attacking before hiding again"
         sharedSlot1_98.current.Rounding = 2
-        sharedSlot1_98.current.Compact = true
-        sharedSlot1_95.current(sharedSlot1_96.current, sharedSlot1_97.current, sharedSlot1_98.current)
-        sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddDependencyBox
-        sharedSlot1_94.current = sharedSlot1_94.current(sharedSlot1_95.current)
-        sharedSlot1_96.current = sharedSlot1_94.current
-        sharedSlot1_95.current = sharedSlot1_94.current.SetupDependencies
-        sharedSlot1_97.current = table.create(1)
-        sharedSlot1_98.current = table.create(2)
-        sharedSlot1_99.current = getfenv().Toggles
-        sharedSlot1_99.current = sharedSlot1_99.current.ragebot_void_spam
-        localSlot1_100 = true
-        sharedSlot1_98.current[1] = sharedSlot1_99.current
-        sharedSlot1_98.current[2] = localSlot1_100
-        sharedSlot1_97.current[1] = sharedSlot1_98.current
-        sharedSlot1_95.current(sharedSlot1_96.current, sharedSlot1_97.current)
-        sharedSlot1_96.current = sharedSlot1_94.current
-        sharedSlot1_95.current = sharedSlot1_94.current.AddToggle
-        sharedSlot1_97.current = "ragebot_medkit_hide"
-        sharedSlot1_98.current = {}
-        sharedSlot1_98.current.Text = "medkit hide"
-        sharedSlot1_98.current.Default = false
-        sharedSlot1_95.current(sharedSlot1_96.current, sharedSlot1_97.current, sharedSlot1_98.current)
-        sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddDependencyBox
-        sharedSlot1_94.current = sharedSlot1_94.current(sharedSlot1_95.current)
-        sharedSlot1_96.current = sharedSlot1_94.current
-        sharedSlot1_95.current = sharedSlot1_94.current.SetupDependencies
-        sharedSlot1_97.current = table.create(2)
-        sharedSlot1_98.current = table.create(2)
-        sharedSlot1_99.current = getfenv().Toggles
-        sharedSlot1_99.current = sharedSlot1_99.current.ragebot_void_spam
-        localSlot1_100 = true
-        sharedSlot1_98.current[1] = sharedSlot1_99.current
-        sharedSlot1_98.current[2] = localSlot1_100
-        sharedSlot1_97.current[1] = sharedSlot1_98.current
-        sharedSlot1_98.current = table.create(2)
-        sharedSlot1_99.current = getfenv().Toggles
-        sharedSlot1_99.current = sharedSlot1_99.current.ragebot_medkit_hide
-        localSlot1_100 = true
-        sharedSlot1_98.current[1] = sharedSlot1_99.current
-        sharedSlot1_98.current[2] = localSlot1_100
-        sharedSlot1_97.current[2] = sharedSlot1_98.current
-        sharedSlot1_95.current(sharedSlot1_96.current, sharedSlot1_97.current)
-        sharedSlot1_96.current = sharedSlot1_94.current
-        sharedSlot1_95.current = sharedSlot1_94.current.AddSlider
-        sharedSlot1_97.current = "ragebot_medkit_hide_health"
-        sharedSlot1_98.current = {}
-        sharedSlot1_98.current.Text = "health"
-        sharedSlot1_98.current.Default = 60
-        sharedSlot1_98.current.Min = 1
-        sharedSlot1_98.current.Max = 150
-        sharedSlot1_98.current.Suffix = "hp"
-        sharedSlot1_98.current.Tooltip = "below this health it hides and heals with a medkit"
-        sharedSlot1_98.current.Rounding = 0
         sharedSlot1_98.current.Compact = true
         sharedSlot1_95.current(sharedSlot1_96.current, sharedSlot1_97.current, sharedSlot1_98.current)
         sharedSlot1_95.current = sharedSlot1_93.current
@@ -40789,17 +40755,36 @@ if chunk then pcall(chunk) end
                                                                                                                                                     end
                                                                                                                                                     
                                                                                                                                                     local ragebot_original_resolver = selectedAttackResolver
-                                                                                                                                                    local baitEnabled = false
-                                                                                                                                                    local baitPhase = "attack"
-                                                                                                                                                    local baitPhaseEnd = 0
-                                                                                                                                                    local baitTimed = false
-                                                                                                                                                    local baitAnchor = nil
-                                                                                                                                                    local baitAttackWindow = 0.2
-                                                                                                                                                    local economizeEnabled = false
-                                                                                                                                                    local economizeWhiffPart = nil
-                                                                                                                                                    local economizeWhiffCount = 0
-                                                                                                                                                    local economizeWhiffHealth = 0
-                                                                                                                                                    local economizeStalledAt = 0
+
+                                                                                                                                                    -- [PATCH] ragebot v2: one teleport point per weapon class.
+                                                                                                                                                    -- gun = 25 above the target, shorty/shotgun = inside them, knife = -3 on x,
+                                                                                                                                                    -- melee = on top of them.
+                                                                                                                                                    local function ragebot_teleport_offset(item)
+                                                                                                                                                        if type(item) == "table" then
+                                                                                                                                                            local name = item.Name
+                                                                                                                                                            if type(name) == "string" then
+                                                                                                                                                                local lower = string.lower(name)
+                                                                                                                                                                if lower == "shorty" or lower == "shotgun" then
+                                                                                                                                                                    return vector3New(0, 1, 0)
+                                                                                                                                                                end
+                                                                                                                                                                if lower == "knife" then
+                                                                                                                                                                    return vector3New(-3, 0, 0)
+                                                                                                                                                                end
+                                                                                                                                                            end
+                                                                                                                                                            if type(item.Info) == "table" and item.Info.Type == "Melee" then
+                                                                                                                                                                return vector3New(0, 0, 0)
+                                                                                                                                                            end
+                                                                                                                                                        end
+                                                                                                                                                        return vector3New(0, 25, 0)
+                                                                                                                                                    end
+
+                                                                                                                                                    local function ragebot_face_cframe(position, target)
+                                                                                                                                                        local delta = target - position
+                                                                                                                                                        if delta.Magnitude < 0.01 then
+                                                                                                                                                            return neutralDependency9(position)
+                                                                                                                                                        end
+                                                                                                                                                        return neutralDependency9(position, target)
+                                                                                                                                                    end
                                                                                                                                                     
                                                                                                                                                     local function ragebot_flag(container, name)
                                                                                                                                                         if type(container) ~= "table" then
@@ -40814,26 +40799,6 @@ if chunk then pcall(chunk) end
                                                                                                                                                         return rawget(container, name)
                                                                                                                                                     end
                                                                                                                                                     
-                                                                                                                                                    local baitToggle = ragebot_flag(Toggles, "ragebot_bait")
-                                                                                                                                                    if baitToggle then
-                                                                                                                                                        baitEnabled = baitToggle.Value and true or false
-                                                                                                                                                        baitToggle:OnChanged(function(value)
-                                                                                                                                                            baitEnabled = value and true or false
-                                                                                                                                                            baitTimed = false
-                                                                                                                                                            baitPhase = "attack"
-                                                                                                                                                            baitPhaseEnd = 0
-                                                                                                                                                        end)
-                                                                                                                                                    end
-                                                                                                                                                    
-                                                                                                                                                    local economizeToggle = ragebot_flag(Toggles, "ragebot_economize")
-                                                                                                                                                    if economizeToggle then
-                                                                                                                                                        economizeEnabled = economizeToggle.Value and true or false
-                                                                                                                                                        economizeToggle:OnChanged(function(value)
-                                                                                                                                                            economizeEnabled = value and true or false
-                                                                                                                                                            economizeWhiffPart = nil
-                                                                                                                                                            economizeWhiffCount = 0
-                                                                                                                                                        end)
-                                                                                                                                                    end
                                                                                                                                                     
                                                                                                                                                     local function ragebot_ping_settle()
                                                                                                                                                         local ping = 0
@@ -40846,70 +40811,7 @@ if chunk then pcall(chunk) end
                                                                                                                                                         return math.clamp(ping * 0.5 + 0.05, 0.05, 0.3)
                                                                                                                                                     end
                                                                                                                                                     
-                                                                                                                                                    local function ragebot_bait_anchor(targetPart)
-                                                                                                                                                        if not targetPart or not targetPart.Parent then
-                                                                                                                                                            return ragebot_original_resolver()
-                                                                                                                                                        end
-                                                                                                                                                        local basePosition = clientPosition
-                                                                                                                                                        if not basePosition then
-                                                                                                                                                            basePosition = targetPart.Position
-                                                                                                                                                        end
-                                                                                                                                                        local targetPosition = targetPart.Position
-                                                                                                                                                        local toward = basePosition - targetPosition
-                                                                                                                                                        local flat = vector3New(toward.X, 0, toward.Z)
-                                                                                                                                                        local direction
-                                                                                                                                                        if flat.Magnitude > 0.01 then
-                                                                                                                                                            direction = flat.Unit
-                                                                                                                                                        else
-                                                                                                                                                            direction = vector3New(0, 0, 1)
-                                                                                                                                                        end
-                                                                                                                                                        local perpendicular = vector3New(-direction.Z, 0, direction.X)
-                                                                                                                                                        local side = math.random(0, 1) == 1 and 1 or -1
-                                                                                                                                                        local decoyPosition = targetPosition + perpendicular * (12 * side) + vector3New(0, 2, 0)
-                                                                                                                                                        return CFrame.new(decoyPosition, targetPosition)
-                                                                                                                                                    end
                                                                                                                                                     
-                                                                                                                                                    selectedAttackResolver = function(...)
-                                                                                                                                                        if baitEnabled and baitPhase == "decoy" and baitAnchor then
-                                                                                                                                                            return baitAnchor
-                                                                                                                                                        end
-                                                                                                                                                        return ragebot_original_resolver(...)
-                                                                                                                                                    end
-                                                                                                                                                    
-                                                                                                                                                    local function ragebot_should_commit(standPoint, aimPoint, targetPart)
-                                                                                                                                                        if not targetPart or not targetPart.Parent then
-                                                                                                                                                            return false
-                                                                                                                                                        end
-                                                                                                                                                        local humanoid = targetPart.Parent:FindFirstChildOfClass("Humanoid")
-                                                                                                                                                        if not humanoid then
-                                                                                                                                                            return false
-                                                                                                                                                        end
-                                                                                                                                                        local health = humanoid.Health
-                                                                                                                                                        if health <= 0 then
-                                                                                                                                                            return false
-                                                                                                                                                        end
-                                                                                                                                                        local currentTick = tick()
-                                                                                                                                                        if economizeWhiffPart ~= targetPart then
-                                                                                                                                                            economizeWhiffPart = targetPart
-                                                                                                                                                            economizeWhiffCount = 0
-                                                                                                                                                            economizeWhiffHealth = health
-                                                                                                                                                            economizeStalledAt = 0
-                                                                                                                                                        elseif health < economizeWhiffHealth - 0.01 then
-                                                                                                                                                            economizeWhiffCount = 0
-                                                                                                                                                            economizeWhiffHealth = health
-                                                                                                                                                            economizeStalledAt = 0
-                                                                                                                                                        elseif economizeWhiffCount >= 3 then
-                                                                                                                                                            if economizeStalledAt == 0 then
-                                                                                                                                                                economizeStalledAt = currentTick
-                                                                                                                                                            end
-                                                                                                                                                            if currentTick - economizeStalledAt < 1.5 then
-                                                                                                                                                                return false
-                                                                                                                                                            end
-                                                                                                                                                            economizeStalledAt = currentTick
-                                                                                                                                                            economizeWhiffCount = 0
-                                                                                                                                                        end
-                                                                                                                                                        return true
-                                                                                                                                                    end
                                                                                                                                                     local voidSpamDelay = 0.05
                                                                                                                                                     local voidSpamValue = Toggles.ragebot_void_spam.Value
                                                                                                                                                     local voidSpamHideValue = Options.ragebot_void_spam_hide.Value
@@ -40940,29 +40842,6 @@ if chunk then pcall(chunk) end
                                                                                                                                                     end
                                                                                                                                                     
                                                                                                                                                     local function ragebot_advance_worker_window(targetPart)
-                                                                                                                                                        if baitEnabled then
-                                                                                                                                                            local currentTick = tick()
-                                                                                                                                                            if not baitTimed then
-                                                                                                                                                                baitTimed = true
-                                                                                                                                                                baitPhase = "decoy"
-                                                                                                                                                                baitAnchor = ragebot_bait_anchor(targetPart)
-                                                                                                                                                                baitPhaseEnd = currentTick + ragebot_ping_settle()
-                                                                                                                                                                return true
-                                                                                                                                                            end
-                                                                                                                                                            if currentTick < baitPhaseEnd then
-                                                                                                                                                                return baitPhase == "decoy"
-                                                                                                                                                            end
-                                                                                                                                                            if baitPhase == "decoy" then
-                                                                                                                                                                baitPhase = "attack"
-                                                                                                                                                                baitPhaseEnd = currentTick + ragebot_ping_settle() + baitAttackWindow
-                                                                                                                                                            else
-                                                                                                                                                                baitPhase = "decoy"
-                                                                                                                                                                baitAnchor = ragebot_bait_anchor(targetPart)
-                                                                                                                                                                baitPhaseEnd = currentTick + ragebot_ping_settle()
-                                                                                                                                                            end
-                                                                                                                                                            return baitPhase == "decoy"
-                                                                                                                                                        end
-                                                                                                                                                        baitTimed = false
                                                                                                                                                         if not voidSpamValue then
                                                                                                                                                             voidSpamFlip = false
                                                                                                                                                             return false
@@ -41014,13 +40893,8 @@ if chunk then pcall(chunk) end
                                                                                                                                                         else
                                                                                                                                                             aimPosition = targetPosition
                                                                                                                                                         end
-                                                                                                                                                        local backOffset = targetEntity:GetRotationCFrame().LookVector * -1.6
-                                                                                                                                                        local standPos = aimPosition + backOffset + vector3New(0, 0.8, 0)
-                                                                                                                                                        local encodedAimPosition = neutralDependency9(standPos, aimPosition)
-                                                                                                                                                        if economizeEnabled and not ragebot_should_commit(standPos, aimPosition, targetPart) then
-                                                                                                                                                            snapshotP566Capture2(selectedAttackResolver())
-                                                                                                                                                            return "waiting for clear shot..."
-                                                                                                                                                        end
+                                                                                                                                                        local standPos = targetPosition + vector3New(-3, 0, 0)
+                                                                                                                                                        local encodedAimPosition = ragebot_face_cframe(standPos, targetPosition)
                                                                                                                                                         local attackTransform = targetPart.CFrame * neutralDependency9(0, 0, 3)
                                                                                                                                                         if knifeAttackReadyAt < currentTime then
                                                                                                                                                             item._heavy_attack_num = item._heavy_attack_num % #item.ViewModel:GetAnimationKeys("HeavyAttack") + 1
@@ -41085,12 +40959,8 @@ if chunk then pcall(chunk) end
                                                                                                                                                         else
                                                                                                                                                             aimPosition = targetPosition
                                                                                                                                                         end
-                                                                                                                                                        local standPos = aimPosition + vector3New(0, 1, 2.2)
-                                                                                                                                                        local encodedAimPosition = neutralDependency9(standPos, aimPosition)
-                                                                                                                                                        if economizeEnabled and not ragebot_should_commit(standPos, aimPosition, targetPart) then
-                                                                                                                                                            snapshotP568Capture2()
-                                                                                                                                                            return "waiting for clear shot..."
-                                                                                                                                                        end
+                                                                                                                                                        local standPos = targetPosition
+                                                                                                                                                        local encodedAimPosition = ragebot_face_cframe(standPos, targetPosition)
                                                                                                                                                         snapshotP568Capture6(encodedAimPosition)
                                                                                                                                                         if currentTime >= attackTimestamp and currentTime >= reloadTimestamp then
                                                                                                                                                             item._attack_num = item._attack_num % #item.ViewModel:GetAnimationKeys("Attack") + 1
@@ -41287,27 +41157,15 @@ end
                                                                                                                                                         else
                                                                                                                                                             aimPosition = targetPosition + vector3New(0, 3, 0)
                                                                                                                                                         end
-                                                                                                                                                        local aimOffset = neutralDependency11:IsCrouching() and snapshotP575Capture12 or snapshotP575Capture13
-                                                                                                                                                        local encodedAimPosition = neutralDependency9(aimPosition + aimOffset, targetPosition)
-                                                                                                                                                        local bodyTransform = neutralDependency9(aimPosition) * neutralDependency17(neutralDependency21(90), 0, 0)
-                                                                                                                                                        if economizeEnabled and not ragebot_should_commit(aimPosition, targetPosition, targetPart) then
-                                                                                                                                                            snapshotP575Capture4()
-                                                                                                                                                            return "waiting for clear shot..."
-                                                                                                                                                        end
+                                                                                                                                                        local standPosition = targetPosition + ragebot_teleport_offset(selectedItem)
+                                                                                                                                                        local encodedAimPosition = ragebot_face_cframe(standPosition, targetPosition)
+                                                                                                                                                        local bodyTransform = ragebot_face_cframe(standPosition, targetPosition)
                                                                                                                                                         neutralDependency19(8)
                                                                                                                                                         snapshotP575Capture19(bodyTransform)
                                                                                                                                                         neutralDependency20(humanoidRootPart, "PhysicsRepRootPart", snapshotP575Capture14)
                                                                                                                                                         if currentTime >= lastPhysicsUpdate and currentTime >= lastHeartbeatUpdate then
                                                                                                                                                             lastHeartbeatUpdate = currentTime + ragebot_volley_interval
-                                                                                                                                                            if economizeEnabled then
-                                                                                                                                                                if economizeWhiffPart == targetPart then
-                                                                                                                                                                    economizeWhiffCount += 1
-                                                                                                                                                                else
-                                                                                                                                                                    economizeWhiffPart = targetPart
-                                                                                                                                                                    economizeWhiffCount = 1
-                                                                                                                                                                end
-                                                                                                                                                            end
-                                                                                                                                                            for _ = 1, (economizeEnabled and 1 or (shootAttempts or 1)) do
+                                                                                                                                                            for _ = 1, math.max(1, shootAttempts or 1) do
     if not ragebot_take_fire_token() then break end
                                                                                                                                                                 local encodedPosition = {
                                                                                                                                                                     [utf8.char(0)] = neutralDependency15(encodedAimPosition),
@@ -41325,6 +41183,12 @@ end
                                                                                                                                                                 -- [PATCH] real StartShooting path, remote fed like ClientItem.Input does
                                                                                                                                                                 local __shootOk, __shootAccepted, __shootAction, __shootArg1, __shootArg2, __shootArg3 =
                                                                                                                                                                     pcall(selectedItem.StartShooting, selectedItem)
+                                                                                                                                                                -- [PATCH] if the item refuses (cooldown/equip/reload lock) retry once in
+                                                                                                                                                                -- free-fire mode so the shot leaves the client instead of vanishing.
+                                                                                                                                                                if __shootOk and not __shootAccepted then
+                                                                                                                                                                    __shootOk, __shootAccepted, __shootAction, __shootArg1, __shootArg2, __shootArg3 =
+                                                                                                                                                                        pcall(selectedItem.StartShooting, selectedItem, true)
+                                                                                                                                                                end
                                                                                                                                                                 if __shootOk and __shootAccepted then
                                                                                                                                                                     pcall(function()
                                                                                                                                                                         neutralDependency13(
@@ -41456,204 +41320,8 @@ end
                                                                                                                                                     local snapshotP583Capture8 = duelCache
                                                                                                                                                     local snapshotP583Capture10 = indicatorToggle
                                                                                                                                                     local snapshotP583Capture11 = indicatorStyle
-                                                                                                                                                    local medkitStage
-                                                                                                                                                    local medkitStageAt = 0
-                                                                                                                                                    local medkitReturnSlot
-                                                                                                                                                    local medkitHealthAtUse
-                                                                                                                                                    local medkitAttempts = 0
-                                                                                                                                                    local medkitHidden = false
-                                                                                                                                                    local medkitVoidCFrame
-                                                                                                                                                    local function ragebot_option_element(container, flag)
-                                                                                                                                                        if type(container) ~= "table" then
-                                                                                                                                                            return nil
-                                                                                                                                                        end
-                                                                                                                                                        local ok, element = pcall(function()
-                                                                                                                                                            return container[flag]
-                                                                                                                                                        end)
-                                                                                                                                                        if ok then
-                                                                                                                                                            return element
-                                                                                                                                                        end
-                                                                                                                                                        return rawget(container, flag)
-                                                                                                                                                    end
-                                                                                                                                                    local function ragebot_medkit_threshold()
-                                                                                                                                                        local toggle = ragebot_option_element(Toggles, "ragebot_medkit_hide")
-                                                                                                                                                        if not toggle or not toggle.Value then
-                                                                                                                                                            medkitStage = nil
-                                                                                                                                                            return nil
-                                                                                                                                                        end
-                                                                                                                                                        if not voidSpamValue then
-                                                                                                                                                            return nil
-                                                                                                                                                        end
-                                                                                                                                                        local healthSlider = ragebot_option_element(Options, "ragebot_medkit_hide_health")
-                                                                                                                                                        local threshold = 35
-                                                                                                                                                        if healthSlider and type(healthSlider.Value) == "number" then
-                                                                                                                                                            threshold = healthSlider.Value
-                                                                                                                                                        end
-                                                                                                                                                        return threshold
-                                                                                                                                                    end
-                                                                                                                                                    local function ragebot_find_medkit()
-                                                                                                                                                        local items = neutralDependency11 and neutralDependency11.Items
-                                                                                                                                                        if type(items) ~= "table" then
-                                                                                                                                                            return nil
-                                                                                                                                                        end
-                                                                                                                                                        for _, candidate in ipairs(items) do
-                                                                                                                                                            local name = candidate.Name
-                                                                                                                                                            if type(name) == "string" and name:lower():find("medkit", 1, true) then
-                                                                                                                                                                return candidate
-                                                                                                                                                            end
-                                                                                                                                                        end
-                                                                                                                                                    end
-                                                                                                                                                    local function ragebot_medkit_cooldown(item)
-                                                                                                                                                        local cooldownUntil = item._use_cooldown
-                                                                                                                                                        if type(cooldownUntil) ~= "number" then
-                                                                                                                                                            return 0
-                                                                                                                                                        end
-                                                                                                                                                        return math.max(cooldownUntil - tick(), 0)
-                                                                                                                                                    end
-                                                                                                                                                    local function ragebot_medkit_health()
-                                                                                                                                                        local fighter = neutralDependency11
-                                                                                                                                                        if type(fighter) == "table" then
-                                                                                                                                                            local okHealth, health = pcall(fighter.GetHealth, fighter)
-                                                                                                                                                            local okMax, maxHealth = pcall(fighter.GetMaxHealth, fighter)
-                                                                                                                                                            if okHealth and okMax and type(health) == "number" and type(maxHealth) == "number" and maxHealth > 0 then
-                                                                                                                                                                return health, maxHealth
-                                                                                                                                                            end
-                                                                                                                                                        end
-                                                                                                                                                        local character = currentCharacter or localPlayer.Character
-                                                                                                                                                        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-                                                                                                                                                        if humanoid and humanoid.MaxHealth > 0 then
-                                                                                                                                                            return humanoid.Health, humanoid.MaxHealth
-                                                                                                                                                        end
-                                                                                                                                                        return nil, nil
-                                                                                                                                                    end
-                                                                                                                                                    local function ragebot_use_medkit(item, methodName, actionName)
-                                                                                                                                                        local method = item[methodName]
-                                                                                                                                                        if type(method) == "function" then
-                                                                                                                                                            pcall(method, item)
-                                                                                                                                                        end
-                                                                                                                                                        if not snapshotP566Capture10 or not neutralDependency14 then
-                                                                                                                                                            return false
-                                                                                                                                                        end
-                                                                                                                                                        local ok = pcall(function()
-                                                                                                                                                            neutralDependency13(snapshotP566Capture10, item:Get("ObjectID"), neutralDependency14:ToEnum(actionName), {}, nil)
-                                                                                                                                                        end)
-                                                                                                                                                        return ok
-                                                                                                                                                    end
-                                                                                                                                                        local function ragebot_medkit_hide(deltaTime)
-                                                                                                                                                            local threshold = ragebot_medkit_threshold()
-                                                                                                                                                            if not threshold then
-                                                                                                                                                                return nil
-                                                                                                                                                            end
-                                                                                                                                                            local health, maxHealth = ragebot_medkit_health()
-                                                                                                                                                            if not health or not maxHealth then
-                                                                                                                                                                medkitStage = nil
-                                                                                                                                                                return nil
-                                                                                                                                                            end
-                                                                                                                                                            local percent = health / maxHealth * 100
-                                                                                                                                                            local medkit = ragebot_find_medkit()
-                                                                                                                                                            local function ensureHidden()
-                                                                                                                                                                if not medkitHidden then
-                                                                                                                                                                    medkitHidden = true
-                                                                                                                                                                    medkitVoidCFrame = selectedAttackResolver()
-                                                                                                                                                                    ragebot_store_value3(medkitVoidCFrame)
-                                                                                                                                                                end
-                                                                                                                                                            end
-                                                                                                                                                            local function hideNow()
-                                                                                                                                                                medkitVoidCFrame = selectedAttackResolver()
-                                                                                                                                                                ragebot_store_value3(medkitVoidCFrame)
-                                                                                                                                                            end
-                                                                                                                                                            local function finishMedkit(endText)
-                                                                                                                                                                medkitStage = nil
-                                                                                                                                                                medkitHealthAtUse = nil
-                                                                                                                                                                medkitAttempts = 0
-                                                                                                                                                                medkitHidden = false
-                                                                                                                                                                medkitVoidCFrame = nil
-                                                                                                                                                                local returnSlot = medkitReturnSlot
-                                                                                                                                                                medkitReturnSlot = nil
-                                                                                                                                                                ragebot_store_value3(nil)
-                                                                                                                                                                if type(returnSlot) == "number" then
-                                                                                                                                                                    task.spawn(neutralDependency11.EquipItem, neutralDependency11, returnSlot)
-                                                                                                                                                                end
-                                                                                                                                                                return ragebot_void_spam_status(endText)
-                                                                                                                                                            end
-                                                                                                                                                            local function healthPercent()
-                                                                                                                                                                return string.format("%d%%", math.floor(percent + 0.5))
-                                                                                                                                                            end
-                                                                                                                                                            if medkitStage == "healing" then
-                                                                                                                                                                if medkitVoidCFrame then
-                                                                                                                                                                    ragebot_store_value3(medkitVoidCFrame)
-                                                                                                                                                                end
-                                                                                                                                                                local healed = health >= maxHealth - 0.5 or (medkitHealthAtUse and health > medkitHealthAtUse + 0.5)
-                                                                                                                                                                if healed then
-                                                                                                                                                                    return finishMedkit("healed " .. healthPercent())
-                                                                                                                                                                end
-                                                                                                                                                                if tick() - medkitStageAt > 8.5 then
-                                                                                                                                                                    medkitAttempts = (medkitAttempts or 0) + 1
-                                                                                                                                                                    if medkitAttempts >= 4 then
-                                                                                                                                                                        return finishMedkit("medkit failed")
-                                                                                                                                                                    end
-                                                                                                                                                                    medkitStage = "ready"
-                                                                                                                                                                    ensureHidden()
-                                                                                                                                                                    medkitStageAt = tick()
-                                                                                                                                                                end
-                                                                                                                                                                return ragebot_void_spam_status("medkit healing " .. healthPercent())
-                                                                                                                                                            end
-                                                                                                                                                            if health > threshold then
-                                                                                                                                                                medkitStage = nil
-                                                                                                                                                                medkitAttempts = 0
-                                                                                                                                                                return nil
-                                                                                                                                                            end
-                                                                                                                                                            if not medkit then
-                                                                                                                                                                hideNow()
-                                                                                                                                                                return ragebot_void_spam_status("no medkit")
-                                                                                                                                                            end
-                                                                                                                                                            local cooldown = ragebot_medkit_cooldown(medkit)
-                                                                                                                                                            if cooldown > 0 then
-                                                                                                                                                                hideNow()
-                                                                                                                                                                return ragebot_void_spam_status("waiting for medkit cooldown " .. string.format("%ds", math.ceil(cooldown)))
-                                                                                                                                                            end
-                                                                                                                                                            if medkitStage ~= "ready" then
-                                                                                                                                                                hideNow()
-                                                                                                                                                            end
-                                                                                                                                                            local equipped = neutralDependency11.EquippedItem
-                                                                                                                                                            if equipped ~= medkit then
-                                                                                                                                                                if not medkitReturnSlot and equipped and equipped.Data then
-                                                                                                                                                                    medkitReturnSlot = equipped.Data.ItemIndex
-                                                                                                                                                                end
-                                                                                                                                                                if medkitStage ~= "equipping" or tick() - medkitStageAt > 1.5 then
-                                                                                                                                                                    medkitStage = "equipping"
-                                                                                                                                                                    medkitStageAt = tick()
-                                                                                                                                                                    task.spawn(neutralDependency11.EquipItem, neutralDependency11, medkit.Data.ItemIndex)
-                                                                                                                                                                end
-                                                                                                                                                                return ragebot_void_spam_status("equipping medkit")
-                                                                                                                                                            end
-                                                                                                                                                            if medkitStage ~= "ready" then
-                                                                                                                                                                medkitStage = "ready"
-                                                                                                                                                                medkitStageAt = tick()
-                                                                                                                                                                return ragebot_void_spam_status("medkit ready")
-                                                                                                                                                            end
-                                                                                                                                                            local okEquip, isEquipping = pcall(function()
-                                                                                                                                                                return medkit:IsEquipping()
-                                                                                                                                                            end)
-                                                                                                                                                            if (okEquip and isEquipping) or tick() - medkitStageAt < 0.6 then
-                                                                                                                                                                return ragebot_void_spam_status("medkit ready")
-                                                                                                                                                            end
-                                                                                                                                                            medkitHealthAtUse = health
-                                                                                                                                                            local useMethod = "StartShooting"
-                                                                                                                                                            local useAction = "StartShooting"
-                                                                                                                                                            if (medkitAttempts or 0) >= 2 then
-                                                                                                                                                                useMethod = "StartAiming"
-                                                                                                                                                                useAction = "StartAiming"
-                                                                                                                                                            end
-                                                                                                                                                            medkitStage = "healing"
-                                                                                                                                                            medkitStageAt = tick()
-                                                                                                                                                            ragebot_use_medkit(medkit, useMethod, useAction)
-                                                                                                                                                            return ragebot_void_spam_status("using medkit")
-                                                                                                                                                        end
-
                                                                                                                                                     local function ragebot_execute_attack_cycle(deltaTime)
                                                                                                                                                         ragebotActive = true
-                                                                                                                                                        local medkitStatus = ragebot_medkit_hide(deltaTime)
                                                                                                                                                         local items = neutralDependency11.Items
                                                                                                                                                         local isKnifeMode = ragebotMode == "knife"
                                                                                                                                                         local isMeleeMode = ragebotMode == "melee"
@@ -41689,7 +41357,7 @@ end
                                                                                                                                                             workerArgument = gunItems
                                                                                                                                                         end
                                                                                                                                                         local neutralValue1, neutralValue2, neutralValue3, neutralValue4, neutralValue5, neutralValue6 = nil, nil, nil, nil, nil, nil
-                                                                                                                                                        local status = medkitStatus
+                                                                                                                                                        local status = nil
                                                                                                                                                         if not status then
                                                                                                                                                             if worker then
                                                                                                                                                                 local currentDuel = snapshotP583Capture8.current
@@ -56727,6 +56395,25 @@ end
                   sharedSlot1_101.current = localSlot1_100
                   localSlot1_100 = localSlot1_100.LoadAutoloadConfig
                   localSlot1_100(sharedSlot1_101.current)
+
+                  -- [PATCH] ragebot baseline: melee cooldown, gun cooldown, stab cooldown and
+                  -- silent aim are switched on here, after autoload, so a stale config cannot undo it.
+                  do
+                      local env = getfenv()
+                      local toggles = env.Toggles or {}
+                      local enable = { "exploits_melee_cooldown", "exploits_gun_cooldown", "exploits_knife_cooldown", "silent_toggle" }
+                      for _, name in ipairs(enable) do
+                          local element = toggles[name]
+                          if element then
+                              pcall(function() element:SetValue(true) end)
+                          end
+                      end
+                      local options = env.Options or {}
+                      local silentKey = options.silent_keybind
+                      if silentKey then
+                          pcall(function() silentKey:SetValue({ "...", "Always" }) end)
+                      end
+                  end
                   localSlot1_100 = localSlot1_36
                   sharedSlot1_101.current = "impending doom"
                   localSlot1_100(sharedSlot1_101.current)
