@@ -19563,6 +19563,70 @@ local function directEntry(...)
                         end
                     end
                     getgenv().SaveManager = capturedValue1
+                    -- [PATCH] autoload worker: the tail call at the end of the build only
+                    -- runs when the whole UI build returns. If that flow stalls, the
+                    -- selected config is never applied. This worker waits for the
+                    -- element tables, then applies the config twice so a late default
+                    -- cannot win, and re-asserts the ragebot baseline afterwards.
+                    do
+                        local workerEnv = getfenv()
+                        task.spawn(function()
+                            local function tablesReady()
+                                local saveManager = getgenv().SaveManager
+                                return saveManager ~= nil
+                                    and saveManager.Folder ~= nil
+                                    and saveManager.Folder ~= ""
+                                    and saveManager.Library ~= nil
+                                    and workerEnv.Toggles ~= nil
+                                    and next(workerEnv.Toggles) ~= nil
+                                    and workerEnv.Options ~= nil
+                            end
+                            local startedAt = os.clock()
+                            while os.clock() - startedAt < 120 and not tablesReady() do
+                                task.wait(0.25)
+                            end
+                            if not tablesReady() then
+                                warn("[autoload] element tables never appeared, skipped")
+                                return
+                            end
+                            local function applyConfig(pass)
+                                local saveManager = getgenv().SaveManager
+                                local okApply, applyErr = pcall(function()
+                                    saveManager:LoadAutoloadConfig()
+                                end)
+                                if not okApply then
+                                    warn("[autoload] pass " .. tostring(pass) .. " error: " .. tostring(applyErr))
+                                    return
+                                end
+                                local toggles = workerEnv.Toggles or {}
+                                for _, toggleName in ipairs({
+                                    "exploits_melee_cooldown",
+                                    "exploits_gun_cooldown",
+                                    "exploits_knife_cooldown",
+                                    "silent_toggle",
+                                }) do
+                                    local element = toggles[toggleName]
+                                    if element then
+                                        pcall(function()
+                                            element:SetValue(true)
+                                        end)
+                                    end
+                                end
+                                local options = workerEnv.Options or {}
+                                local silentKeybind = options.silent_keybind
+                                if silentKeybind then
+                                    pcall(function()
+                                        silentKeybind:SetValue({ "...", "Always" })
+                                    end)
+                                end
+                                warn("[autoload] pass " .. tostring(pass) .. " applied "
+                                    .. tostring(getgenv().__autoload_applied) .. " entries")
+                            end
+                            applyConfig(1)
+                            task.wait(2)
+                            applyConfig(2)
+                        end)
+                    end
                 end
             end)(sharedSlot1_92.current, sharedSlot1_90.current, sharedSlot1_89.current, sharedSlot1_7)
         end
