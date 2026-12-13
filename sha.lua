@@ -158,8 +158,17 @@ local function isAntiCheatRemote(inst)
 end
 
 local origNamecall
--- [PATCH] global __namecall hook disabled: it swallowed gameplay FireServer traffic
-local ENABLE_NAMECALL_HOOK = false
+-- [PATCH] strat A: report suppression re-enabled.
+-- The old body called self:IsA() inside __namecall, which re-enters the hook and
+-- is the reason it used to swallow gameplay FireServer traffic. Method is read
+-- up front and only property reads run mid-check, so no nested namecall clobbers
+-- getnamecallmethod() and every non-report remote falls straight through.
+local ENABLE_NAMECALL_HOOK = true
+local acReportBlocked = 0
+local function acCountBlocked()
+    acReportBlocked += 1
+    rawset(getgenv(), "__ac_report_blocked", acReportBlocked)
+end
 local function namecallHookBody(self, ...)
     local method = getnamecallmethod()
 
@@ -179,17 +188,23 @@ local function namecallHookBody(self, ...)
 
         -- Drop every report sent to the current anti-cheat remotes.
         if (method == "FireServer" or method == "InvokeServer") and isAntiCheatRemote(self) then
+            acCountBlocked()
             return
         end
 
-        if method == "FireServer" and (self:IsA("RemoteEvent") or self:IsA("UnreliableRemoteEvent")) then
-            -- Drop executor detection payloads
-            if type(arg) == "table" and BLOCKED_KINDS[arg.Kind] then
-                return
-            end
-            -- Drop physics violation reports (random int 1111–9999)
-            if self.Name == MAIN_AC_NAME and type(arg) == "number" and arg >= 1111 and arg <= 9999 then
-                return
+        if method == "FireServer" then
+            local className = self.ClassName
+            if className == "RemoteEvent" or className == "UnreliableRemoteEvent" then
+                -- Drop executor detection payloads
+                if type(arg) == "table" and BLOCKED_KINDS[arg.Kind] then
+                    acCountBlocked()
+                    return
+                end
+                -- Drop physics violation reports (random int 1111-9999)
+                if self.Name == MAIN_AC_NAME and type(arg) == "number" and arg >= 1111 and arg <= 9999 then
+                    acCountBlocked()
+                    return
+                end
             end
         end
     end
@@ -197,7 +212,12 @@ local function namecallHookBody(self, ...)
     return origNamecall(self, ...)
 end
 if ENABLE_NAMECALL_HOOK then
-    origNamecall = hookmetamethod(game, "__namecall", newcclosure(namecallHookBody))
+    local okHook, hookErr = pcall(function()
+        origNamecall = hookmetamethod(game, "__namecall", newcclosure(namecallHookBody))
+    end)
+    if not okHook then
+        warn("[ac] namecall hook failed: " .. tostring(hookErr))
+    end
 end
 
 -- ============================================================
@@ -45441,10 +45461,6 @@ end
                             if not capturedValue3:GetState() then return end
                             local speed = capturedValue4.Value
                             if not speed then return end
-                            -- [PATCH] keep reported velocity under the 10k physics guard
-                            if speed > 9000 then
-                                speed = 9000
-                            end
                             local rootPart = capturedValue1.HumanoidRootPart
                             if not rootPart then return end
                             if humanoid:GetState() ~= capturedValue5 then
@@ -45607,14 +45623,8 @@ end
                                     if moveDown then movement = movement - Vector3.yAxis end
                                     end
                                 end
-                                -- [PATCH] fly speed: slider value clamped to a legal per-network-step delta
+                                -- [PATCH] fly speed: full slider value; speed reports are suppressed in __namecall
                                 local __flySpeed = movementFlyAmount.Value
-                                local __netStep = getgenv().__ue_net_step or 100
-                                local __netHz = getgenv().__ue_net_hz or 20
-                                local __speedCap = __netStep * __netHz
-                                if __flySpeed > __speedCap then
-                                    __flySpeed = __speedCap
-                                end
                                 local displacement = movement.Unit * deltaTime * __flySpeed
                                 if displacement ~= displacement then displacement = Vector3.zero end
                                 local pitch, yaw, roll = cameraCFrame:ToOrientation()
