@@ -19305,13 +19305,18 @@ local function directEntry(...)
                                 return false, 'no config file is selected'
                             end
                             if (type(argument30) == 'table') then
+                                local appliedCount = 0
                                 for loopKey4, loopValue4 in next, argument30.objects do
                                     if self.Parser[loopValue4.type] then
-                                        task.spawn(function()
-                                            self.Parser[loopValue4.type].Load(loopValue4.idx, loopValue4)
-                                        end)
+                                        -- [PATCH] apply inline; spawned threads could land after
+                                        -- the autoload call returned and lose to later defaults.
+                                        local entryOk = pcall(self.Parser[loopValue4.type].Load, loopValue4.idx, loopValue4)
+                                        if entryOk then
+                                            appliedCount = appliedCount + 1
+                                        end
                                     end
                                 end
+                                rawset(getgenv(), "__autoload_applied", appliedCount)
                                 return true
                             end
                             capturedValue1:CheckFolderTree()
@@ -19323,13 +19328,16 @@ local function directEntry(...)
                             if not localValue12 then
                                 return false, 'decode error'
                             end
-                            for loopKey5, loopValue5 in next, localValue13.objects do
+                            local appliedTotal = 0
+                            for loopKey5, loopValue5 in next, (localValue13.objects or {}) do
                                 if self.Parser[loopValue5.type] then
-                                    task.spawn(function()
-                                        self.Parser[loopValue5.type].Load(loopValue5.idx, loopValue5)
-                                    end)
+                                    local entryOk5 = pcall(self.Parser[loopValue5.type].Load, loopValue5.idx, loopValue5)
+                                    if entryOk5 then
+                                        appliedTotal = appliedTotal + 1
+                                    end
                                 end
                             end
+                            rawset(getgenv(), "__autoload_applied", appliedTotal)
                             return true
                         end
                         function capturedValue1:Delete(argument31)
@@ -19415,11 +19423,28 @@ local function directEntry(...)
                             end
                             warn("[autoload] entry=" .. tostring(autoRaw))
                             if not autoRaw:match("^https?://") then
-                                local localValue24, localValue25 = self:Load(autoRaw)
+                                local autoName = autoRaw:gsub("%.json$", "")
+                                -- [PATCH] resolve the name against the actual config list so a
+                                -- case or extension mismatch still loads the file that exists.
+                                local resolvedName = autoName
+                                local okList, configNames = pcall(function()
+                                    return self:RefreshConfigList()
+                                end)
+                                if okList and type(configNames) == "table" then
+                                    local wantedLower = string.lower(autoName)
+                                    for _, candidateName in configNames do
+                                        if string.lower(candidateName) == wantedLower then
+                                            resolvedName = candidateName
+                                            break
+                                        end
+                                    end
+                                end
+                                local localValue24, localValue25 = self:Load(resolvedName)
                                 if not localValue24 then
                                     warn("[autoload] config failed: " .. tostring(localValue25))
                                     return self.Library:Notify("Failed to load autoload config: " .. tostring(localValue25))
                                 end
+                                warn("[autoload] applied " .. tostring(getgenv().__autoload_applied) .. " entries from " .. tostring(resolvedName))
                                 if (not SILENT) then
                                     self.Library:Notify(string.format("Auto loaded config %q", autoRaw))
                                 end
