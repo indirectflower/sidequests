@@ -20389,7 +20389,7 @@ local function directEntry(...)
         sharedSlot1_92.current = sharedSlot1_92.current(sharedSlot1_93.current)
         sharedSlot1_94.current = sharedSlot1_92.current
         do
-            -- [PATCH] ragebot v4 tab: one toggle, one keybind, two sliders.
+            -- [PATCH] ragebot v4 tab: toggle, keybind, weapon dropdown, two sliders.
             local ragebotTabbox = sharedSlot1_94.current
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
             local ragebotToggle = ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
