@@ -20394,6 +20394,12 @@ local function directEntry(...)
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
             local ragebotToggle = ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
             ragebotToggle.AddKeyPicker(ragebotToggle, "ragebot_keybind", { NoUI = false, Text = "ragebot" })
+            ragebotTab.AddDropdown(ragebotTab, "ragebot_weapon", {
+                Text = "weapon",
+                Values = { "auto", "gun", "knife", "melee" },
+                Default = "auto",
+                Tooltip = "what it equips before firing, auto is gun first",
+            })
             ragebotTab.AddSlider(ragebotTab, "ragebot_shoot_attempts", {
                 Text = "shoot attempts", Default = 1, Min = 1, Max = 4,
                 Suffix = "x", Rounding = 0, Compact = true,
@@ -54247,6 +54253,14 @@ do
         return fallback
     end
 
+    local function optionString(optionTable, name, fallback)
+        local entry = optionTable[name]
+        local value = entry and entry.Value
+        if type(value) == "string" then
+            return value
+        end
+        return fallback
+    end
     local function flagOn(toggleTable, name)
         local entry = toggleTable[name]
         return entry ~= nil and entry.Value == true
@@ -54322,32 +54336,41 @@ do
         end
     end
 
-    -- weapon ranking: gun first, then knife, then any melee.
-    local function weaponRank(item)
+    -- weapon order per dropdown value. Lower rank equips first.
+    local MODE_ORDER = {
+        auto = { gun = 1, knife = 2, melee = 3 },
+        gun = { gun = 1, knife = 2, melee = 3 },
+        knife = { knife = 1, melee = 2, gun = 3 },
+        melee = { melee = 1, knife = 2, gun = 3 },
+    }
+
+    local function weaponKind(item)
         local info = item and item.Info
         if type(info) ~= "table" then
             return nil
         end
         if info.Type == "Gun" then
-            return 1
+            return "gun"
         end
         if item.Name == "Knife" then
-            return 2
+            return "knife"
         end
         if info.Type == "Melee" then
-            return 3
+            return "melee"
         end
         return nil
     end
 
-    local function desiredWeapon(fighter)
+    local function desiredWeapon(fighter, mode)
         local items = fighter.Items
         if type(items) ~= "table" then
             return nil
         end
+        local order = MODE_ORDER[mode] or MODE_ORDER.auto
         local bestItem, bestRank
         for _, item in ipairs(items) do
-            local rank = weaponRank(item)
+            local kind = weaponKind(item)
+            local rank = kind and order[kind]
             if rank and (bestRank == nil or rank < bestRank) then
                 bestItem, bestRank = item, rank
             end
@@ -54369,8 +54392,8 @@ do
     end
 
     -- returns the equipped item when ready, nil while a swap is in flight.
-    local function ensureWeapon(fighter)
-        local wanted = desiredWeapon(fighter)
+    local function ensureWeapon(fighter, mode)
+        local wanted = desiredWeapon(fighter, mode)
         if not wanted then
             return nil
         end
@@ -54433,7 +54456,7 @@ do
         end
         local module = controller()
         local fighter = module and module.LocalFighter
-        local readyItem = fighter and ensureWeapon(fighter)
+        local readyItem = fighter and ensureWeapon(fighter, optionString(optionTable, "ragebot_weapon", "auto"))
         placeBehind(character, root, targetRoot)
         if not readyItem then
             return
