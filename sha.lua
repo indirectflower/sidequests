@@ -201,7 +201,9 @@ local function namecallHookBody(self, ...)
                     return
                 end
                 -- Drop physics violation reports (random int 1111-9999)
-                if self.Name == MAIN_AC_NAME and type(arg) == "number" and arg >= 1111 and arg <= 9999 then
+                -- [PATCH] anything on the legacy AC remote that is not the heartbeat
+                -- token (a string) is a physics/tamper report. Drop it.
+                if self.Name == MAIN_AC_NAME and type(arg) ~= "string" then
                     acCountBlocked()
                     return
                 end
@@ -54235,6 +54237,7 @@ do
     local replicatedStorage = (getfenv().game or game):GetService("ReplicatedStorage")
     local CFrameClass = getfenv().CFrame or CFrame
     local Vector3Class = getfenv().Vector3 or Vector3
+    local workspaceService = getfenv().workspace or workspace
 
     local BEHIND_DISTANCE = 3.6
     local VERTICAL_TRIM = 0.5
@@ -54423,20 +54426,91 @@ do
         return nil
     end
 
-    local function fireWeapon(item, attempts)
-        if type(item.Input) ~= "function" then
-            return
+    local cachedUseItem = nil
+    local function useItemRemote()
+        if cachedUseItem then
+            return cachedUseItem
         end
+        local ok, remote = pcall(function()
+            local remotes = replicatedStorage:FindFirstChild("Remotes")
+            local replication = remotes and remotes:FindFirstChild("Replication")
+            local fighterFolder = replication and replication:FindFirstChild("Fighter")
+            return fighterFolder and fighterFolder:FindFirstChild("UseItem")
+        end)
+        if ok and remote then
+            cachedUseItem = remote
+            return remote
+        end
+        return nil
+    end
+
+    -- Shot origin is the fighter head and the direction is the camera ray,
+    -- so a shot taken while facing away is refused server side. Build the
+    -- camera data through the game call with a rotation offset that points
+    -- the ray at the target: origin stays honest, direction lands.
+    local function aimedShot(item, targetRoot)
+        local fighter = item.ClientFighter
+        if not fighter or type(fighter.GetCameraData) ~= "function" then
+            return false
+        end
+        local character = playersService.LocalPlayer and playersService.LocalPlayer.Character
+        local head = character and (character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart"))
+        local camera = workspaceService.CurrentCamera
+        if not head or not camera then
+            return false
+        end
+        local lookDirection = targetRoot.Position - head.Position
+        if lookDirection.Magnitude < 0.01 then
+            return false
+        end
+        local viewport = camera.ViewportSize
+        local centerRay = camera:ViewportPointToRay(viewport.X * 0.5, viewport.Y * 0.5)
+        local camRotation = CFrameClass.lookAt(Vector3Class.zero, centerRay.Direction)
+        local wantRotation = CFrameClass.lookAt(Vector3Class.zero, lookDirection.Unit)
+        local rotationOffset = camRotation:Inverse() * wantRotation
+        local shotData
+        local dataOk = pcall(function()
+            shotData = fighter:GetCameraData(nil, rotationOffset)
+        end)
+        if not dataOk or type(shotData) ~= "table" then
+            return false
+        end
+        local callOk, accepted, action, _, aiming, quick = pcall(item.StartShooting, item)
+        if not callOk or not accepted or type(action) ~= "string" then
+            return false
+        end
+        local remote = useItemRemote()
+        if not remote then
+            return false
+        end
+        local sent = pcall(function()
+            remote:FireServer(item:Get("ObjectID"), item:ToEnum(action), shotData, aiming, quick)
+        end)
+        return sent
+    end
+
+    local function fireWeapon(item, attempts, targetRoot)
         pcall(function()
             item._shoot_cooldown = 0
             item._shoot_cooldown_no_ammo = 0
             item._is_input_queueing = false
             item._attack_cooldown = 0
         end)
+        local info = item.Info
+        local isGun = type(info) == "table" and info.Type == "Gun"
         for _ = 1, attempts do
-            local sent = pcall(function()
-                item:Input("StartShooting")
-            end)
+            local sent = false
+            if isGun and targetRoot then
+                sent = aimedShot(item, targetRoot)
+            end
+            if not sent then
+                if type(item.Input) ~= "function" then
+                    break
+                end
+                sent = pcall(function()
+                    item:Input("StartShooting")
+                end)
+            end
             if not sent then
                 break
             end
@@ -54473,7 +54547,7 @@ do
         if now >= nextFireAt then
             nextFireAt = now + FIRE_RETRY_INTERVAL
             local attempts = math.floor(optionValue(optionTable, "ragebot_shoot_attempts", 1))
-            fireWeapon(readyItem, math.max(1, attempts))
+            fireWeapon(readyItem, math.max(1, attempts), targetRoot)
         end
     end
 
