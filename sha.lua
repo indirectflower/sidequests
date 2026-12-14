@@ -20392,8 +20392,8 @@ local function directEntry(...)
             -- [PATCH] ragebot v4 tab: one toggle, one keybind, two sliders.
             local ragebotTabbox = sharedSlot1_94.current
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
-            ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
-            ragebotTab.AddKeyPicker(ragebotTab, "ragebot_keybind", { NoUI = false, Text = "ragebot" })
+            local ragebotToggle = ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
+            ragebotToggle.AddKeyPicker(ragebotToggle, "ragebot_keybind", { NoUI = false, Text = "ragebot" })
             ragebotTab.AddSlider(ragebotTab, "ragebot_shoot_attempts", {
                 Text = "shoot attempts", Default = 1, Min = 1, Max = 4,
                 Suffix = "x", Rounding = 0, Compact = true,
@@ -54225,8 +54225,10 @@ do
     local BEHIND_DISTANCE = 3.6
     local VERTICAL_TRIM = 0.5
     local FIRE_RETRY_INTERVAL = 0.06
+    local EQUIP_RETRY_INTERVAL = 0.35
 
     local nextFireAt = 0
+    local nextEquipAt = 0
     local cachedController = nil
 
     local function readFlags()
@@ -54274,10 +54276,24 @@ do
         return loaded
     end
 
+    -- teamcheck: same rule the hvh block uses. nil team means free-for-all,
+    -- so everyone outside your own team counts as a target.
+    local function isEnemy(player)
+        local localPlayer = playersService.LocalPlayer
+        if not localPlayer or player == localPlayer then
+            return false
+        end
+        local myTeam = localPlayer.Team
+        if myTeam ~= nil and player.Team == myTeam then
+            return false
+        end
+        return true
+    end
+
     local function nearestTarget(origin, maxRange)
         local bestRoot, bestDistance
         for _, candidate in ipairs(playersService:GetPlayers()) do
-            if candidate ~= playersService.LocalPlayer then
+            if isEnemy(candidate) then
                 local character = candidate.Character
                 local root = character and character:FindFirstChild("HumanoidRootPart")
                 local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -54306,11 +54322,78 @@ do
         end
     end
 
-    local function fireWeapon(attempts)
-        local module = controller()
-        local fighter = module and module.LocalFighter
-        local item = fighter and fighter.EquippedItem
-        if not item or type(item.Input) ~= "function" then
+    -- weapon ranking: gun first, then knife, then any melee.
+    local function weaponRank(item)
+        local info = item and item.Info
+        if type(info) ~= "table" then
+            return nil
+        end
+        if info.Type == "Gun" then
+            return 1
+        end
+        if item.Name == "Knife" then
+            return 2
+        end
+        if info.Type == "Melee" then
+            return 3
+        end
+        return nil
+    end
+
+    local function desiredWeapon(fighter)
+        local items = fighter.Items
+        if type(items) ~= "table" then
+            return nil
+        end
+        local bestItem, bestRank
+        for _, item in ipairs(items) do
+            local rank = weaponRank(item)
+            if rank and (bestRank == nil or rank < bestRank) then
+                bestItem, bestRank = item, rank
+            end
+        end
+        return bestItem
+    end
+
+    local function slotOf(fighter, item)
+        local items = fighter.Items
+        if type(items) ~= "table" then
+            return nil
+        end
+        for index, candidate in ipairs(items) do
+            if candidate == item then
+                return index
+            end
+        end
+        return nil
+    end
+
+    -- returns the equipped item when ready, nil while a swap is in flight.
+    local function ensureWeapon(fighter)
+        local wanted = desiredWeapon(fighter)
+        if not wanted then
+            return nil
+        end
+        if fighter.EquippedItem == wanted then
+            return wanted
+        end
+        if fighter._pending_equip ~= nil then
+            return nil
+        end
+        local now = tick()
+        if now < nextEquipAt then
+            return nil
+        end
+        nextEquipAt = now + EQUIP_RETRY_INTERVAL
+        local index = slotOf(fighter, wanted)
+        if index and type(fighter.EquipItem) == "function" then
+            pcall(fighter.EquipItem, fighter, index)
+        end
+        return nil
+    end
+
+    local function fireWeapon(item, attempts)
+        if type(item.Input) ~= "function" then
             return
         end
         pcall(function()
@@ -54348,12 +54431,18 @@ do
         if not targetRoot then
             return
         end
+        local module = controller()
+        local fighter = module and module.LocalFighter
+        local readyItem = fighter and ensureWeapon(fighter)
         placeBehind(character, root, targetRoot)
+        if not readyItem then
+            return
+        end
         local now = tick()
         if now >= nextFireAt then
             nextFireAt = now + FIRE_RETRY_INTERVAL
             local attempts = math.floor(optionValue(optionTable, "ragebot_shoot_attempts", 1))
-            fireWeapon(math.max(1, attempts))
+            fireWeapon(readyItem, math.max(1, attempts))
         end
     end
 
