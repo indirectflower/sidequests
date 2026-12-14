@@ -20389,25 +20389,33 @@ local function directEntry(...)
         sharedSlot1_92.current = sharedSlot1_92.current(sharedSlot1_93.current)
         sharedSlot1_94.current = sharedSlot1_92.current
         do
-            -- [PATCH] ragebot v4 tab: toggle, keybind, weapon dropdown, two sliders.
+            -- [PATCH] ragebot v4 tab: toggle, keybind, two sliders, weapon dropdown.
             local ragebotTabbox = sharedSlot1_94.current
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
-            local ragebotToggle = ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
-            ragebotToggle.AddKeyPicker(ragebotToggle, "ragebot_keybind", { NoUI = false, Text = "ragebot" })
-            ragebotTab.AddDropdown(ragebotTab, "ragebot_weapon", {
-                Text = "weapon",
-                Values = { "auto", "gun", "knife", "melee" },
-                Default = "auto",
-                Tooltip = "what it equips before firing, auto is gun first",
-            })
-            ragebotTab.AddSlider(ragebotTab, "ragebot_shoot_attempts", {
-                Text = "shoot attempts", Default = 1, Min = 1, Max = 4,
-                Suffix = "x", Rounding = 0, Compact = true,
-            })
-            ragebotTab.AddSlider(ragebotTab, "ragebot_range", {
-                Text = "range", Default = 250, Min = 20, Max = 1000,
-                Suffix = " studs", Rounding = 0, Compact = true,
-            })
+            local ragebotUiOk, ragebotUiErr = pcall(function()
+                local ragebotToggle = ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
+                ragebotToggle.AddKeyPicker(ragebotToggle, "ragebot_keybind", { NoUI = false, Text = "ragebot" })
+                ragebotTab.AddSlider(ragebotTab, "ragebot_shoot_attempts", {
+                    Text = "shoot attempts", Default = 1, Min = 1, Max = 4,
+                    Suffix = "x", Rounding = 0, Compact = true,
+                })
+                ragebotTab.AddSlider(ragebotTab, "ragebot_range", {
+                    Text = "range", Default = 250, Min = 20, Max = 1000,
+                    Suffix = " studs", Rounding = 0, Compact = true,
+                })
+                ragebotTab.AddDropdown(ragebotTab, "ragebot_weapon", {
+                    Text = "weapon",
+                    Values = { "auto", "gun", "knife", "melee" },
+                    Default = "auto",
+                    AllowNull = false,
+                    Tooltip = "what it equips before firing, auto is gun first",
+                })
+            end)
+            local ragebotOptionTable = getfenv().Options or {}
+            print(string.format("[ragebot] build=v4d ui=%s weapon=%s err=%s",
+                tostring(ragebotUiOk),
+                tostring(ragebotOptionTable.ragebot_weapon ~= nil),
+                tostring(ragebotUiErr)))
         end
         sharedSlot1_92.current = sharedSlot1_90.current.world
         sharedSlot1_93.current = sharedSlot1_92.current
