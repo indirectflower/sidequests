@@ -20488,20 +20488,12 @@ local function directEntry(...)
         sharedSlot1_92.current = sharedSlot1_92.current(sharedSlot1_93.current)
         sharedSlot1_94.current = sharedSlot1_92.current
         do
-            -- [PATCH] ragebot v5 tab: toggle, keybind, two sliders, weapon dropdown.
+            -- [PATCH] ragebot v6 tab: toggle, keybind, weapon dropdown, gun slot dropdown.
             local ragebotTabbox = sharedSlot1_94.current
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
             local ragebotUiOk, ragebotUiErr = pcall(function()
                 local ragebotToggle = ragebotTab.AddToggle(ragebotTab, "ragebot_enabled", { Text = "enabled", Default = false })
                 ragebotToggle.AddKeyPicker(ragebotToggle, "ragebot_keybind", { NoUI = false, Text = "ragebot" })
-                ragebotTab.AddSlider(ragebotTab, "ragebot_shoot_attempts", {
-                    Text = "shoot attempts", Default = 1, Min = 1, Max = 4,
-                    Suffix = "x", Rounding = 0, Compact = true,
-                })
-                ragebotTab.AddSlider(ragebotTab, "ragebot_range", {
-                    Text = "range", Default = 250, Min = 20, Max = 1000,
-                    Suffix = " studs", Rounding = 0, Compact = true,
-                })
                 ragebotTab.AddDropdown(ragebotTab, "ragebot_weapon", {
                     Text = "weapon",
                     Values = { "auto", "gun", "knife", "melee" },
@@ -20509,11 +20501,19 @@ local function directEntry(...)
                     AllowNull = false,
                     Tooltip = "what it equips before firing, auto is gun first",
                 })
+                ragebotTab.AddDropdown(ragebotTab, "ragebot_gun_slot", {
+                    Text = "gun slot",
+                    Values = { "primary (slot 1)", "secondary (slot 2)" },
+                    Default = "primary (slot 1)",
+                    AllowNull = false,
+                    Tooltip = "slot 1 or slot 2 used when weapon is gun",
+                })
             end)
             local ragebotOptionTable = getfenv().Options or {}
-            print(string.format("[ragebot] build=v5 ui=%s weapon=%s err=%s",
+            print(string.format("[ragebot] build=v6 ui=%s weapon=%s gun_slot=%s err=%s",
                 tostring(ragebotUiOk),
                 tostring(ragebotOptionTable.ragebot_weapon ~= nil),
+                tostring(ragebotOptionTable.ragebot_gun_slot ~= nil),
                 tostring(ragebotUiErr)))
         end
         sharedSlot1_92.current = sharedSlot1_90.current.world
@@ -54327,10 +54327,10 @@ do
     end)
 end
 
--- [PATCH] ragebot v5: one teleport per firing cycle, let the camera and
--- replication settle, then fire through the normal item.Input path with a
--- one-call camera look. No cooldown field mutation and no direct UseItem
--- FireServer; helper functions live in the bypass block above.
+-- [PATCH] ragebot v6: unlimited nearest-target range, primary/secondary gun
+-- slot selection, rapid teleport and rapid fire through the normal item.Input
+-- path with a one-call camera look. No cooldown field mutation and no direct
+-- UseItem FireServer; helper functions live in the bypass block above.
 do
     local playersService = (getfenv().game or game):GetService("Players")
     local runService = (getfenv().game or game):GetService("RunService")
@@ -54343,15 +54343,12 @@ do
     local NEG_INF = -math.huge
     local BEHIND_DISTANCE = 3.6
     local VERTICAL_TRIM = 0.5
-    local TELEPORT_SETTLE_TIME = 0.08
-    local TELEPORT_SETTLE_FRAMES = 2
-    local TELEPORT_LEAD_TIME = 0.25
+    local TELEPORT_SETTLE_TIME = 0
+    local TELEPORT_SETTLE_FRAMES = 1
     local CAMERA_MAX_LAG = 40
     local REPOSITION_GUN = 14
     local REPOSITION_MELEE = 6.5
     local STAND_DRIFT_LIMIT = 6
-    local FIRE_RETRY_DELAY = 0.06
-    local POST_SHOT_PAD = 0.03
     local EQUIP_RETRY_INTERVAL = 0.35
 
     local nextEquipAt = 0
@@ -54366,7 +54363,6 @@ do
         standPosition = nil,
         placedTargetPosition = nil,
         nextFireAt = 0,
-        attemptsLeft = 0,
     }
 
     local function gameCall(fn)
@@ -54408,15 +54404,6 @@ do
         local toggleTable = env.Toggles or getgenv().Toggles or {}
         local optionTable = env.Options or getgenv().Options or {}
         return toggleTable, optionTable
-    end
-
-    local function optionValue(optionTable, name, fallback)
-        local entry = optionTable[name]
-        local value = entry and entry.Value
-        if type(value) == "number" then
-            return value
-        end
-        return fallback
     end
 
     local function optionString(optionTable, name, fallback)
@@ -54485,7 +54472,7 @@ do
             or root
     end
 
-    local function nearestTarget(origin, maxRange)
+    local function nearestTarget(origin)
         local bestPlayer, bestRoot, bestPart, bestDistance
         for _, candidate in ipairs(playersService:GetPlayers()) do
             if isEnemy(candidate) then
@@ -54494,7 +54481,7 @@ do
                 local humanoid = character and character:FindFirstChildOfClass("Humanoid")
                 if root and humanoid and humanoid.Health > 0 then
                     local distance = (root.Position - origin).Magnitude
-                    if distance <= maxRange and (bestDistance == nil or distance < bestDistance) then
+                    if bestDistance == nil or distance < bestDistance then
                         bestPlayer = candidate
                         bestRoot = root
                         bestPart = targetPartOf(character, root)
@@ -54515,13 +54502,21 @@ do
         return pivotCharacter(character, root, standCFrame)
     end
 
-    -- weapon order per dropdown value. Lower rank equips first.
-    local MODE_ORDER = {
-        auto = { gun = 1, knife = 2, melee = 3 },
-        gun = { gun = 1, knife = 2, melee = 3 },
-        knife = { knife = 1, melee = 2, gun = 3 },
-        melee = { melee = 1, knife = 2, gun = 3 },
-    }
+    local function gunSlotIndex(optionTable)
+        local value = optionString(optionTable, "ragebot_gun_slot", "primary (slot 1)")
+        if type(value) == "string" and value:find("secondary", 1, true) then
+            return 2
+        end
+        return 1
+    end
+
+    local function itemAtSlot(fighter, index)
+        local items = fighter.Items
+        if type(items) ~= "table" then
+            return nil
+        end
+        return items[index]
+    end
 
     local function weaponKind(item)
         local info = item and item.Info
@@ -54541,21 +54536,56 @@ do
         return nil
     end
 
-    local function desiredWeapon(fighter, mode)
+    -- gun modes only accept the selected slot; auto uses it first, then knife
+    -- and melee; knife/melee modes use the selected-slot gun only as fallback.
+    local function desiredWeapon(fighter, mode, gunSlot)
         local items = fighter.Items
         if type(items) ~= "table" then
             return nil
         end
-        local order = MODE_ORDER[mode] or MODE_ORDER.auto
-        local bestItem, bestRank
-        for _, item in ipairs(items) do
-            local kind = weaponKind(item)
-            local rank = kind and order[kind]
-            if rank and (not item._destroyed) and (bestRank == nil or rank < bestRank) then
-                bestItem, bestRank = item, rank
+
+        local slotGun = itemAtSlot(fighter, gunSlot)
+        if slotGun and (slotGun._destroyed or weaponKind(slotGun) ~= "gun") then
+            slotGun = nil
+        end
+
+        if mode == "gun" then
+            return slotGun
+        end
+
+        if mode == "knife" then
+            for _, kindWanted in ipairs({ "knife", "melee" }) do
+                for _, item in ipairs(items) do
+                    if not item._destroyed and weaponKind(item) == kindWanted then
+                        return item
+                    end
+                end
+            end
+            return slotGun
+        end
+
+        if mode == "melee" then
+            for _, kindWanted in ipairs({ "melee", "knife" }) do
+                for _, item in ipairs(items) do
+                    if not item._destroyed and weaponKind(item) == kindWanted then
+                        return item
+                    end
+                end
+            end
+            return slotGun
+        end
+
+        if slotGun then
+            return slotGun
+        end
+        for _, kindWanted in ipairs({ "knife", "melee" }) do
+            for _, item in ipairs(items) do
+                if not item._destroyed and weaponKind(item) == kindWanted then
+                    return item
+                end
             end
         end
-        return bestItem
+        return nil
     end
 
     local function slotOf(fighter, item)
@@ -54571,8 +54601,8 @@ do
         return nil
     end
 
-    local function ensureWeapon(fighter, mode)
-        local wanted = desiredWeapon(fighter, mode)
+    local function ensureWeapon(fighter, mode, gunSlot)
+        local wanted = desiredWeapon(fighter, mode, gunSlot)
         if not wanted then
             return nil
         end
@@ -54602,26 +54632,6 @@ do
     local function isGunItem(item)
         local info = item and item.Info
         return type(info) == "table" and info.Type == "Gun"
-    end
-
-    local function weaponDelay(item)
-        local info = item and item.Info
-        if type(info) ~= "table" then
-            return 0.3
-        end
-        if info.Type == "Melee" then
-            return math.max(tonumber(info.AttackCooldown) or 0.5, 0.3)
-        end
-        if info.Type == "Gun" then
-            local cooldown = tonumber(info.ShootCooldown) or 0.35
-            local burstCount = tonumber(info.BurstCount) or 1
-            local burstCooldown = tonumber(info.BurstCooldown) or 0
-            if burstCount > 1 then
-                cooldown = math.max(cooldown, burstCooldown * burstCount)
-            end
-            return math.max(cooldown, 0.15)
-        end
-        return 0.5
     end
 
     local function fireShot(item, aimPart)
@@ -54681,16 +54691,13 @@ do
             state.targetPlayer = nil
             state.targetRoot = nil
             state.nextFireAt = 0
-            state.attemptsLeft = 0
             clearPlacement()
         end
 
-        local maxRange = math.clamp(optionValue(optionTable, "ragebot_range", 250), 5, 2000)
-        local targetPlayer, targetRoot = nearestTarget(root.Position, maxRange)
+        local targetPlayer, targetRoot = nearestTarget(root.Position)
         if not targetRoot then
             state.targetPlayer = nil
             state.targetRoot = nil
-            state.attemptsLeft = 0
             clearPlacement()
             return
         end
@@ -54709,7 +54716,8 @@ do
             return
         end
 
-        local readyItem = ensureWeapon(fighter, optionString(optionTable, "ragebot_weapon", "auto"))
+        local gunSlot = gunSlotIndex(optionTable)
+        local readyItem = ensureWeapon(fighter, optionString(optionTable, "ragebot_weapon", "auto"), gunSlot)
         if not readyItem or fighter.EquippedItem ~= readyItem then
             clearPlacement()
             return
@@ -54738,27 +54746,17 @@ do
             end
         end
 
-        local attempts = math.clamp(
-            math.floor(optionValue(optionTable, "ragebot_shoot_attempts", 1)),
-            1,
-            8
-        )
-
         if state.teleportAt == NEG_INF then
-            -- Place close to the next shot window so the character does not
-            -- sit behind the target for the whole weapon cooldown.
-            if now < state.nextFireAt - TELEPORT_LEAD_TIME then
+            if now < state.nextFireAt then
                 return
             end
             if not placeBehind(character, root, targetRoot) then
-                state.nextFireAt = now + FIRE_RETRY_DELAY
                 return
             end
             state.teleportAt = tick()
             state.framesSinceTeleport = 1
             state.standPosition = root.Position
             state.placedTargetPosition = targetRoot.Position
-            state.attemptsLeft = attempts
             return
         end
 
@@ -54787,18 +54785,12 @@ do
             clearPlacement()
             return
         end
-        if (root.Position - targetRoot.Position).Magnitude > maxRange + 5 then
-            clearPlacement()
-            return
-        end
         if (aimPart.Position - camera.CFrame.Position).Magnitude < 0.5 then
             return
         end
 
         local sent = fireShot(readyItem, aimPart)
         if sent then
-            state.nextFireAt = tick() + weaponDelay(readyItem) + POST_SHOT_PAD
-            state.attemptsLeft = 0
             clearPlacement()
             return
         end
@@ -54811,20 +54803,10 @@ do
             tonumber(readyItem._reload_cooldown) or 0,
             tonumber(readyItem._reload_cancel_cooldown) or 0
         )
-        if blockedUntil > after + FIRE_RETRY_DELAY then
-            state.nextFireAt = blockedUntil + POST_SHOT_PAD
-            state.attemptsLeft = 0
-            clearPlacement()
-            return
+        if blockedUntil > after then
+            state.nextFireAt = blockedUntil
         end
-
-        state.attemptsLeft -= 1
-        if state.attemptsLeft > 0 then
-            state.nextFireAt = after + FIRE_RETRY_DELAY
-        else
-            state.nextFireAt = after + 0.15
-            clearPlacement()
-        end
+        clearPlacement()
     end
 
     runService.RenderStepped:Connect(function()
