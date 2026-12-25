@@ -20319,27 +20319,6 @@ local function directEntry(...)
         sharedSlot1_97.current.Rounding = 0
         sharedSlot1_97.current.Compact = true
         sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
-        -- [PATCH] gun fire cooldown scaling: same mechanism as melee, real shots at a shorter interval
-        sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
-        sharedSlot1_96.current = "exploits_gun_cooldown"
-        sharedSlot1_97.current = {}
-        sharedSlot1_97.current.Text = "gun cooldown"
-        sharedSlot1_97.current.Tooltip = "scales gun fire cooldown"
-        sharedSlot1_97.current.Default = false
-        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
-        sharedSlot1_95.current = sharedSlot1_93.current
-        sharedSlot1_94.current = sharedSlot1_93.current.AddSlider
-        sharedSlot1_96.current = "exploits_gun_cooldown_value"
-        sharedSlot1_97.current = {}
-        sharedSlot1_97.current.Text = "gun cooldown"
-        sharedSlot1_97.current.Default = 35
-        sharedSlot1_97.current.Min = 0
-        sharedSlot1_97.current.Max = 100
-        sharedSlot1_97.current.Suffix = "%"
-        sharedSlot1_97.current.Rounding = 0
-        sharedSlot1_97.current.Compact = true
-        sharedSlot1_94.current(sharedSlot1_95.current, sharedSlot1_96.current, sharedSlot1_97.current)
         -- [PATCH] stab cooldown: knife heavy attack interval
         sharedSlot1_95.current = sharedSlot1_93.current
         sharedSlot1_94.current = sharedSlot1_93.current.AddToggle
@@ -20417,8 +20396,8 @@ local function directEntry(...)
                         local melee_scale = (tonumber(flag_value("exploits_melee_cooldown_value")) or 35) / 100
                         local dash_on = flag_on("exploits_dash_cooldown")
                         local dash_scale = (tonumber(flag_value("exploits_dash_cooldown_value")) or 35) / 100
-                        local gun_on = flag_on("exploits_gun_cooldown")
-                        local gun_scale = (tonumber(flag_value("exploits_gun_cooldown_value")) or 35) / 100
+                        -- [PATCH] gun cooldown toggle removed; gun timing follows the firerate slider.
+                        local firerate_scale = (tonumber(flag_value("exploits_firerate")) or 100) / 100
                         local knife_on = flag_on("exploits_knife_cooldown")
                         local knife_scale = (tonumber(flag_value("exploits_knife_cooldown_value")) or 35) / 100
                         if melee_scale > 1 then
@@ -20427,11 +20406,11 @@ local function directEntry(...)
                         if dash_scale > 1 then
                             dash_scale = 1
                         end
-                        if gun_scale > 1 then
-                            gun_scale = 1
+                        if firerate_scale > 1 then
+                            firerate_scale = 1
                         end
-                        if gun_scale < 0.05 then
-                            gun_scale = 0.05
+                        if firerate_scale < 0.05 then
+                            firerate_scale = 0.05
                         end
                         if knife_scale < 0.05 then
                             knife_scale = 0.05
@@ -20466,8 +20445,8 @@ local function directEntry(...)
                                         if gun_shoot_base[item] == nil then
                                             gun_shoot_base[item] = info.ShootCooldown
                                         end
-                                        if gun_on then
-                                            info.ShootCooldown = math.max(gun_shoot_base[item] * gun_scale, 0.02)
+                                        if firerate_scale < 1 then
+                                            info.ShootCooldown = math.max(gun_shoot_base[item] * firerate_scale, 0.02)
                                         else
                                             info.ShootCooldown = gun_shoot_base[item]
                                         end
@@ -20476,8 +20455,8 @@ local function directEntry(...)
                                         if gun_burst_base[item] == nil then
                                             gun_burst_base[item] = info.BurstCooldown
                                         end
-                                        if gun_on then
-                                            info.BurstCooldown = math.max(gun_burst_base[item] * gun_scale, 0.01)
+                                        if firerate_scale < 1 then
+                                            info.BurstCooldown = math.max(gun_burst_base[item] * firerate_scale, 0.01)
                                         else
                                             info.BurstCooldown = gun_burst_base[item]
                                         end
@@ -20486,8 +20465,8 @@ local function directEntry(...)
                                         if gun_quick_base[item] == nil then
                                             gun_quick_base[item] = info.QuickShotCooldown
                                         end
-                                        if gun_on then
-                                            info.QuickShotCooldown = math.max(gun_quick_base[item] * gun_scale, 0.02)
+                                        if firerate_scale < 1 then
+                                            info.QuickShotCooldown = math.max(gun_quick_base[item] * firerate_scale, 0.02)
                                         else
                                             info.QuickShotCooldown = gun_quick_base[item]
                                         end
@@ -46801,6 +46780,8 @@ if chunk then pcall(chunk) end
                   sharedSlot1_135.current = sharedSlot1_135.current.Value
                   sharedSlot1_135.current = sharedSlot1_135.current / 100
                   sharedSlot1_135.current = 1 - sharedSlot1_135.current
+                  -- [PATCH] cooldown is scaled by exploits_cooldowns from exploits_firerate; keep the animation hook passive.
+                  sharedSlot1_135.current = 0
                   sharedSlot1_136.current = getfenv().Options
                   sharedSlot1_136.current = sharedSlot1_136.current.exploits_firerate
                   sharedSlot1_137.current = sharedSlot1_136.current
@@ -46809,8 +46790,7 @@ if chunk then pcall(chunk) end
                       sharedSlot1_138.current = (function(capturedCell12669_1)
                           return function(localSlot308_1)
                               local localSlot308_2
-                              localSlot308_2 = localSlot308_1 / 100
-                              localSlot308_2 = 1 - localSlot308_2
+                              localSlot308_2 = 0
                               capturedCell12669_1.current = localSlot308_2
                               return
                           end
