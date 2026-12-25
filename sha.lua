@@ -313,6 +313,119 @@ local function safePlatformStand(enable: boolean)
 end
 
 -- ============================================================
+-- 7b. Scoped helpers for the ragebot shot path.
+--     - withGameIdentity: GetCameraData requires game modules. Run
+--       the callback at identity 2, then restore the caller identity.
+--     - safeTeleport: PivotTo inside the physics guard envelope and
+--       clear carried velocity so the next frame is stable.
+--     - withAimCamera: rotate the real camera at the target only for
+--       one synchronous shot call, then restore it before returning.
+--       The CameraData look therefore matches the viewport center and
+--       no persistent HvHState silent flag is left visible to polling.
+-- ============================================================
+
+local function withGameIdentity(fn)
+    local getter = (type(getthreadidentity) == "function" and getthreadidentity)
+        or (type(getidentity) == "function" and getidentity)
+    local setter = (type(setthreadidentity) == "function" and setthreadidentity)
+        or (type(setidentity) == "function" and setidentity)
+    local previous = getter and getter() or nil
+    if type(setter) ~= "function" or previous == nil or previous == 2 then
+        return pcall(fn)
+    end
+    local changed = pcall(setter, 2)
+    local ok, result = pcall(fn)
+    if changed then
+        pcall(setter, previous)
+    end
+    return ok, result
+end
+
+local function safeTeleport(character, root, standCFrame)
+    if not character or typeof(standCFrame) ~= "CFrame" then
+        return false
+    end
+    local position = standCFrame.Position
+    if position.Y >= 900000 or position.Y <= -900000
+        or position.X ~= position.X or position.Y ~= position.Y or position.Z ~= position.Z then
+        return false
+    end
+    local ok = pcall(function()
+        if type(character.PivotTo) == "function" then
+            character:PivotTo(standCFrame)
+        elseif root then
+            root.CFrame = standCFrame
+        end
+    end)
+    if not ok then
+        return false
+    end
+    if root then
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+    return true
+end
+
+local function liveHvHState()
+    local ok, state = withGameIdentity(function()
+        local player = lp
+        local scripts = player and player:FindFirstChild("PlayerScripts")
+        local controllers = scripts and scripts:FindFirstChild("Controllers")
+        local debugController = controllers and controllers:FindFirstChild("DebugController")
+        local module = debugController and debugController:FindFirstChild("HvHState")
+        if not module then
+            return nil
+        end
+        local loaded = require(module)
+        return type(loaded) == "table" and loaded or nil
+    end)
+    if ok then
+        return state
+    end
+    return nil
+end
+
+local function withAimCamera(targetPosition, fn)
+    local camera = Workspace.CurrentCamera
+    if not camera or typeof(targetPosition) ~= "Vector3" then
+        return false, false
+    end
+    local savedCFrame = camera.CFrame
+    local delta = targetPosition - savedCFrame.Position
+    if delta.Magnitude < 0.5 then
+        return false, false
+    end
+    local hvh = liveHvHState()
+    local savedSilentPoint = hvh and hvh.SilentPoint or nil
+    local savedSilentAt = hvh and hvh.SilentAt or 0
+    if hvh then
+        hvh.SilentPoint = nil
+    end
+    local applied = pcall(function()
+        camera.CFrame = CFrame.lookAt(savedCFrame.Position, targetPosition)
+    end)
+    if not applied then
+        if hvh then
+            hvh.SilentPoint = savedSilentPoint
+            hvh.SilentAt = savedSilentAt
+        end
+        return false, false
+    end
+    local ok, result = withGameIdentity(fn)
+    pcall(function()
+        camera.CFrame = savedCFrame
+    end)
+    if hvh then
+        hvh.SilentPoint = savedSilentPoint
+        hvh.SilentAt = savedSilentAt
+    end
+    return ok, result
+end
+
+-- ============================================================
 -- 8. Exports
 -- ============================================================
 
@@ -326,6 +439,11 @@ getgenv().__rivals_bypass = {
 
         -- PlatformStand toggle with IceBlock guard
         safePlatformStand  = safePlatformStand,
+
+        -- Scoped shot/teleport helpers for the ragebot
+        withGameIdentity   = withGameIdentity,
+        safeTeleport       = safeTeleport,
+        withAimCamera      = withAimCamera,
 }
 end
 
@@ -20391,7 +20509,7 @@ local function directEntry(...)
         sharedSlot1_92.current = sharedSlot1_92.current(sharedSlot1_93.current)
         sharedSlot1_94.current = sharedSlot1_92.current
         do
-            -- [PATCH] ragebot v4 tab: toggle, keybind, two sliders, weapon dropdown.
+            -- [PATCH] ragebot v5 tab: toggle, keybind, two sliders, weapon dropdown.
             local ragebotTabbox = sharedSlot1_94.current
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
             local ragebotUiOk, ragebotUiErr = pcall(function()
@@ -20414,7 +20532,7 @@ local function directEntry(...)
                 })
             end)
             local ragebotOptionTable = getfenv().Options or {}
-            print(string.format("[ragebot] build=v4d ui=%s weapon=%s err=%s",
+            print(string.format("[ragebot] build=v5 ui=%s weapon=%s err=%s",
                 tostring(ragebotUiOk),
                 tostring(ragebotOptionTable.ragebot_weapon ~= nil),
                 tostring(ragebotUiErr)))
@@ -54229,8 +54347,10 @@ do
     end)
 end
 
--- [PATCH] ragebot v4: teleport behind the target, then fire. Self-contained:
--- no camera work, no payload rewrite, nothing shared with the deleted ragebot.
+-- [PATCH] ragebot v5: one teleport per firing cycle, let the camera and
+-- replication settle, then fire through the normal item.Input path with a
+-- one-call camera look. No cooldown field mutation and no direct UseItem
+-- FireServer; helper functions live in the bypass block above.
 do
     local playersService = (getfenv().game or game):GetService("Players")
     local runService = (getfenv().game or game):GetService("RunService")
@@ -54238,15 +54358,70 @@ do
     local CFrameClass = getfenv().CFrame or CFrame
     local Vector3Class = getfenv().Vector3 or Vector3
     local workspaceService = getfenv().workspace or workspace
+    local bypassApi = rawget(getgenv(), "__rivals_bypass") or {}
 
+    local NEG_INF = -math.huge
     local BEHIND_DISTANCE = 3.6
     local VERTICAL_TRIM = 0.5
-    local FIRE_RETRY_INTERVAL = 0.06
+    local TELEPORT_SETTLE_TIME = 0.08
+    local TELEPORT_SETTLE_FRAMES = 2
+    local TELEPORT_LEAD_TIME = 0.25
+    local CAMERA_MAX_LAG = 40
+    local REPOSITION_GUN = 14
+    local REPOSITION_MELEE = 6.5
+    local STAND_DRIFT_LIMIT = 6
+    local FIRE_RETRY_DELAY = 0.06
+    local POST_SHOT_PAD = 0.03
     local EQUIP_RETRY_INTERVAL = 0.35
 
-    local nextFireAt = 0
     local nextEquipAt = 0
     local cachedController = nil
+
+    local state = {
+        character = nil,
+        targetPlayer = nil,
+        targetRoot = nil,
+        teleportAt = NEG_INF,
+        framesSinceTeleport = 0,
+        standPosition = nil,
+        placedTargetPosition = nil,
+        nextFireAt = 0,
+        attemptsLeft = 0,
+    }
+
+    local function gameCall(fn)
+        if type(bypassApi.withGameIdentity) == "function" then
+            return bypassApi.withGameIdentity(fn)
+        end
+        return pcall(fn)
+    end
+
+    local function pivotCharacter(character, root, standCFrame)
+        if type(bypassApi.safeTeleport) == "function" then
+            return bypassApi.safeTeleport(character, root, standCFrame)
+        end
+        local ok = pcall(function()
+            if type(character.PivotTo) == "function" then
+                character:PivotTo(standCFrame)
+            else
+                root.CFrame = standCFrame
+            end
+        end)
+        if ok and root then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3Class.zero
+                root.AssemblyAngularVelocity = Vector3Class.zero
+            end)
+        end
+        return ok
+    end
+
+    local function clearPlacement()
+        state.teleportAt = NEG_INF
+        state.framesSinceTeleport = 0
+        state.standPosition = nil
+        state.placedTargetPosition = nil
+    end
 
     local function readFlags()
         local env = getfenv()
@@ -54272,6 +54447,7 @@ do
         end
         return fallback
     end
+
     local function flagOn(toggleTable, name)
         local entry = toggleTable[name]
         return entry ~= nil and entry.Value == true
@@ -54292,7 +54468,9 @@ do
         if not module then
             return nil
         end
-        local ok, loaded = pcall(require, module)
+        local ok, loaded = gameCall(function()
+            return require(module)
+        end)
         if not ok or type(loaded) ~= "table" then
             return nil
         end
@@ -54301,22 +54479,34 @@ do
         return loaded
     end
 
-    -- teamcheck: same rule the hvh block uses. nil team means free-for-all,
-    -- so everyone outside your own team counts as a target.
     local function isEnemy(player)
         local localPlayer = playersService.LocalPlayer
         if not localPlayer or player == localPlayer then
             return false
         end
-        local myTeam = localPlayer.Team
-        if myTeam ~= nil and player.Team == myTeam then
+        if localPlayer.Team ~= nil and player.Team == localPlayer.Team then
+            return false
+        end
+        local myTeamId = localPlayer:GetAttribute("TeamID")
+        local theirTeamId = player:GetAttribute("TeamID")
+        if myTeamId ~= nil and theirTeamId ~= nil and myTeamId == theirTeamId then
             return false
         end
         return true
     end
 
+    local function targetPartOf(character, root)
+        if not character then
+            return root
+        end
+        return character:FindFirstChild("HitboxHead")
+            or character:FindFirstChild("Head")
+            or character:FindFirstChild("HitboxBody")
+            or root
+    end
+
     local function nearestTarget(origin, maxRange)
-        local bestRoot, bestDistance
+        local bestPlayer, bestRoot, bestPart, bestDistance
         for _, candidate in ipairs(playersService:GetPlayers()) do
             if isEnemy(candidate) then
                 local character = candidate.Character
@@ -54325,13 +54515,15 @@ do
                 if root and humanoid and humanoid.Health > 0 then
                     local distance = (root.Position - origin).Magnitude
                     if distance <= maxRange and (bestDistance == nil or distance < bestDistance) then
+                        bestPlayer = candidate
                         bestRoot = root
+                        bestPart = targetPartOf(character, root)
                         bestDistance = distance
                     end
                 end
             end
         end
-        return bestRoot
+        return bestPlayer, bestRoot, bestPart
     end
 
     local function placeBehind(character, root, targetRoot)
@@ -54340,11 +54532,7 @@ do
             backPosition + Vector3Class.new(0, VERTICAL_TRIM, 0),
             targetRoot.Position
         )
-        if type(character.PivotTo) == "function" then
-            character:PivotTo(standCFrame)
-        else
-            root.CFrame = standCFrame
-        end
+        return pivotCharacter(character, root, standCFrame)
     end
 
     -- weapon order per dropdown value. Lower rank equips first.
@@ -54363,7 +54551,8 @@ do
         if info.Type == "Gun" then
             return "gun"
         end
-        if item.Name == "Knife" then
+        local name = type(item.Name) == "string" and item.Name:lower() or ""
+        if name:find("knife", 1, true) then
             return "knife"
         end
         if info.Type == "Melee" then
@@ -54382,7 +54571,7 @@ do
         for _, item in ipairs(items) do
             local kind = weaponKind(item)
             local rank = kind and order[kind]
-            if rank and (bestRank == nil or rank < bestRank) then
+            if rank and (not item._destroyed) and (bestRank == nil or rank < bestRank) then
                 bestItem, bestRank = item, rank
             end
         end
@@ -54402,13 +54591,15 @@ do
         return nil
     end
 
-    -- returns the equipped item when ready, nil while a swap is in flight.
     local function ensureWeapon(fighter, mode)
         local wanted = desiredWeapon(fighter, mode)
         if not wanted then
             return nil
         end
         if fighter.EquippedItem == wanted then
+            if wanted._destroyed or wanted.IsEquipped == false then
+                return nil
+            end
             return wanted
         end
         if fighter._pending_equip ~= nil then
@@ -54421,133 +54612,238 @@ do
         nextEquipAt = now + EQUIP_RETRY_INTERVAL
         local index = slotOf(fighter, wanted)
         if index and type(fighter.EquipItem) == "function" then
-            pcall(fighter.EquipItem, fighter, index)
+            gameCall(function()
+                return fighter:EquipItem(index)
+            end)
         end
         return nil
     end
 
-    local cachedUseItem = nil
-    local function useItemRemote()
-        if cachedUseItem then
-            return cachedUseItem
-        end
-        local ok, remote = pcall(function()
-            local remotes = replicatedStorage:FindFirstChild("Remotes")
-            local replication = remotes and remotes:FindFirstChild("Replication")
-            local fighterFolder = replication and replication:FindFirstChild("Fighter")
-            return fighterFolder and fighterFolder:FindFirstChild("UseItem")
-        end)
-        if ok and remote then
-            cachedUseItem = remote
-            return remote
-        end
-        return nil
+    local function isGunItem(item)
+        local info = item and item.Info
+        return type(info) == "table" and info.Type == "Gun"
     end
 
-    -- Shot origin is the fighter head and the direction is the camera ray,
-    -- so a shot taken while facing away is refused server side. Build the
-    -- camera data through the game call with a rotation offset that points
-    -- the ray at the target: origin stays honest, direction lands.
-    local function aimedShot(item, targetRoot)
-        local fighter = item.ClientFighter
-        if not fighter or type(fighter.GetCameraData) ~= "function" then
+    local function weaponDelay(item)
+        local info = item and item.Info
+        if type(info) ~= "table" then
+            return 0.3
+        end
+        if info.Type == "Melee" then
+            return math.max(tonumber(info.AttackCooldown) or 0.5, 0.3)
+        end
+        if info.Type == "Gun" then
+            local cooldown = tonumber(info.ShootCooldown) or 0.35
+            local burstCount = tonumber(info.BurstCount) or 1
+            local burstCooldown = tonumber(info.BurstCooldown) or 0
+            if burstCount > 1 then
+                cooldown = math.max(cooldown, burstCooldown * burstCount)
+            end
+            return math.max(cooldown, 0.15)
+        end
+        return 0.5
+    end
+
+    local function fireShot(item, aimPart)
+        if not aimPart then
             return false
         end
-        local character = playersService.LocalPlayer and playersService.LocalPlayer.Character
-        local head = character and (character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart"))
+        local call = function()
+            return item:Input("StartShooting")
+        end
+        if type(bypassApi.withAimCamera) == "function" then
+            local ok, sent = bypassApi.withAimCamera(aimPart.Position, call)
+            return ok and sent == true
+        end
         local camera = workspaceService.CurrentCamera
-        if not head or not camera then
+        if not camera then
             return false
         end
-        local lookDirection = targetRoot.Position - head.Position
-        if lookDirection.Magnitude < 0.01 then
+        local saved = camera.CFrame
+        local delta = aimPart.Position - saved.Position
+        if delta.Magnitude < 0.5 then
             return false
         end
-        local viewport = camera.ViewportSize
-        local centerRay = camera:ViewportPointToRay(viewport.X * 0.5, viewport.Y * 0.5)
-        local camRotation = CFrameClass.lookAt(Vector3Class.zero, centerRay.Direction)
-        local wantRotation = CFrameClass.lookAt(Vector3Class.zero, lookDirection.Unit)
-        local rotationOffset = camRotation:Inverse() * wantRotation
-        local shotData
-        local dataOk = pcall(function()
-            shotData = fighter:GetCameraData(nil, rotationOffset)
+        local applied = pcall(function()
+            camera.CFrame = CFrameClass.lookAt(saved.Position, aimPart.Position)
         end)
-        if not dataOk or type(shotData) ~= "table" then
+        if not applied then
             return false
         end
-        local callOk, accepted, action, _, aiming, quick = pcall(item.StartShooting, item)
-        if not callOk or not accepted or type(action) ~= "string" then
-            return false
-        end
-        local remote = useItemRemote()
-        if not remote then
-            return false
-        end
-        local sent = pcall(function()
-            remote:FireServer(item:Get("ObjectID"), item:ToEnum(action), shotData, aiming, quick)
-        end)
-        return sent
-    end
-
-    local function fireWeapon(item, attempts, targetRoot)
+        local ok, sent = gameCall(call)
         pcall(function()
-            item._shoot_cooldown = 0
-            item._shoot_cooldown_no_ammo = 0
-            item._is_input_queueing = false
-            item._attack_cooldown = 0
+            camera.CFrame = saved
         end)
-        local info = item.Info
-        local isGun = type(info) == "table" and info.Type == "Gun"
-        for _ = 1, attempts do
-            local sent = false
-            if isGun and targetRoot then
-                sent = aimedShot(item, targetRoot)
-            end
-            if not sent then
-                if type(item.Input) ~= "function" then
-                    break
-                end
-                sent = pcall(function()
-                    item:Input("StartShooting")
-                end)
-            end
-            if not sent then
-                break
-            end
-        end
+        return ok and sent == true
     end
 
     local function step()
         local toggleTable, optionTable = readFlags()
         if not flagOn(toggleTable, "ragebot_enabled") then
+            clearPlacement()
             return
         end
         local keybind = toggleTable.ragebot_keybind
         if keybind and type(keybind.GetState) == "function" and not keybind:GetState() then
+            clearPlacement()
             return
         end
         local player = playersService.LocalPlayer
         local character = player and player.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
-        if not root then
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not root or not humanoid or humanoid.Health <= 0 then
+            clearPlacement()
             return
         end
-        local targetRoot = nearestTarget(root.Position, optionValue(optionTable, "ragebot_range", 250))
+        if state.character ~= character then
+            state.character = character
+            state.targetPlayer = nil
+            state.targetRoot = nil
+            state.nextFireAt = 0
+            state.attemptsLeft = 0
+            clearPlacement()
+        end
+
+        local maxRange = math.clamp(optionValue(optionTable, "ragebot_range", 250), 5, 2000)
+        local targetPlayer, targetRoot = nearestTarget(root.Position, maxRange)
         if not targetRoot then
+            state.targetPlayer = nil
+            state.targetRoot = nil
+            state.attemptsLeft = 0
+            clearPlacement()
             return
         end
+
+        local targetCharacter = targetPlayer.Character
+        local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
+        if not targetHumanoid or targetHumanoid.Health <= 0 then
+            clearPlacement()
+            return
+        end
+
         local module = controller()
         local fighter = module and module.LocalFighter
-        local readyItem = fighter and ensureWeapon(fighter, optionString(optionTable, "ragebot_weapon", "auto"))
-        placeBehind(character, root, targetRoot)
-        if not readyItem then
+        if not fighter or (type(fighter.IsAlive) == "function" and not fighter:IsAlive()) then
+            clearPlacement()
             return
         end
+
+        local readyItem = ensureWeapon(fighter, optionString(optionTable, "ragebot_weapon", "auto"))
+        if not readyItem or fighter.EquippedItem ~= readyItem then
+            clearPlacement()
+            return
+        end
+
         local now = tick()
-        if now >= nextFireAt then
-            nextFireAt = now + FIRE_RETRY_INTERVAL
-            local attempts = math.floor(optionValue(optionTable, "ragebot_shoot_attempts", 1))
-            fireWeapon(readyItem, math.max(1, attempts), targetRoot)
+        local repositionDistance = isGunItem(readyItem) and REPOSITION_GUN or REPOSITION_MELEE
+
+        if state.targetPlayer ~= targetPlayer or state.targetRoot ~= targetRoot then
+            state.targetPlayer = targetPlayer
+            state.targetRoot = targetRoot
+            clearPlacement()
+        end
+
+        -- Drop a placement when either body has drifted too far from it.
+        if state.teleportAt ~= NEG_INF then
+            local drifted = false
+            if not state.standPosition or (root.Position - state.standPosition).Magnitude > STAND_DRIFT_LIMIT then
+                drifted = true
+            elseif state.placedTargetPosition
+                and (targetRoot.Position - state.placedTargetPosition).Magnitude > repositionDistance then
+                drifted = true
+            end
+            if drifted then
+                clearPlacement()
+            end
+        end
+
+        local attempts = math.clamp(
+            math.floor(optionValue(optionTable, "ragebot_shoot_attempts", 1)),
+            1,
+            8
+        )
+
+        if state.teleportAt == NEG_INF then
+            -- Place close to the next shot window so the character does not
+            -- sit behind the target for the whole weapon cooldown.
+            if now < state.nextFireAt - TELEPORT_LEAD_TIME then
+                return
+            end
+            if not placeBehind(character, root, targetRoot) then
+                state.nextFireAt = now + FIRE_RETRY_DELAY
+                return
+            end
+            state.teleportAt = tick()
+            state.framesSinceTeleport = 1
+            state.standPosition = root.Position
+            state.placedTargetPosition = targetRoot.Position
+            state.attemptsLeft = attempts
+            return
+        end
+
+        state.framesSinceTeleport += 1
+        if state.framesSinceTeleport < TELEPORT_SETTLE_FRAMES then
+            return
+        end
+        if now - state.teleportAt < TELEPORT_SETTLE_TIME then
+            return
+        end
+        if now < state.nextFireAt then
+            return
+        end
+
+        local camera = workspaceService.CurrentCamera
+        local head = character:FindFirstChild("Head") or root
+        if not camera or not head then
+            return
+        end
+        if (camera.CFrame.Position - head.Position).Magnitude > CAMERA_MAX_LAG then
+            return
+        end
+
+        local aimPart = targetPartOf(targetCharacter, targetRoot)
+        if not aimPart then
+            clearPlacement()
+            return
+        end
+        if (root.Position - targetRoot.Position).Magnitude > maxRange + 5 then
+            clearPlacement()
+            return
+        end
+        if (aimPart.Position - camera.CFrame.Position).Magnitude < 0.5 then
+            return
+        end
+
+        local sent = fireShot(readyItem, aimPart)
+        if sent then
+            state.nextFireAt = tick() + weaponDelay(readyItem) + POST_SHOT_PAD
+            state.attemptsLeft = 0
+            clearPlacement()
+            return
+        end
+
+        -- A refused Input usually means local cooldown/reload. Wait out the
+        -- real timestamp instead of zeroing fields or spamming the remote.
+        local after = tick()
+        local blockedUntil = math.max(
+            tonumber(readyItem._shoot_cooldown) or 0,
+            tonumber(readyItem._reload_cooldown) or 0,
+            tonumber(readyItem._reload_cancel_cooldown) or 0
+        )
+        if blockedUntil > after + FIRE_RETRY_DELAY then
+            state.nextFireAt = blockedUntil + POST_SHOT_PAD
+            state.attemptsLeft = 0
+            clearPlacement()
+            return
+        end
+
+        state.attemptsLeft -= 1
+        if state.attemptsLeft > 0 then
+            state.nextFireAt = after + FIRE_RETRY_DELAY
+        else
+            state.nextFireAt = after + 0.15
+            clearPlacement()
         end
     end
 
@@ -54555,4 +54851,5 @@ do
         pcall(step)
     end)
 end
+
 return directEntry(...)
