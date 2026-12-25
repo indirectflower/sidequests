@@ -20488,7 +20488,7 @@ local function directEntry(...)
         sharedSlot1_92.current = sharedSlot1_92.current(sharedSlot1_93.current)
         sharedSlot1_94.current = sharedSlot1_92.current
         do
-            -- [PATCH] ragebot v6 tab: toggle, keybind, weapon dropdown, gun slot dropdown.
+            -- [PATCH] ragebot v7 tab: toggle, keybind, weapon dropdown, gun slot dropdown.
             local ragebotTabbox = sharedSlot1_94.current
             local ragebotTab = ragebotTabbox.AddTab(ragebotTabbox, "ragebot")
             local ragebotUiOk, ragebotUiErr = pcall(function()
@@ -20510,7 +20510,7 @@ local function directEntry(...)
                 })
             end)
             local ragebotOptionTable = getfenv().Options or {}
-            print(string.format("[ragebot] build=v6 ui=%s weapon=%s gun_slot=%s err=%s",
+            print(string.format("[ragebot] build=v7 ui=%s weapon=%s gun_slot=%s err=%s",
                 tostring(ragebotUiOk),
                 tostring(ragebotOptionTable.ragebot_weapon ~= nil),
                 tostring(ragebotOptionTable.ragebot_gun_slot ~= nil),
@@ -54327,10 +54327,11 @@ do
     end)
 end
 
--- [PATCH] ragebot v6: unlimited nearest-target range, primary/secondary gun
--- slot selection, rapid teleport and rapid fire through the normal item.Input
--- path with a one-call camera look. No cooldown field mutation and no direct
--- UseItem FireServer; helper functions live in the bypass block above.
+-- [PATCH] ragebot v7: unlimited nearest-target range, primary/secondary gun
+-- slot selection, teleport behind the nearest target every frame while active,
+-- and rapid fire through the normal item.Input path with a one-call camera
+-- look. No cooldown field mutation and no direct UseItem FireServer; helper
+-- functions live in the bypass block above.
 do
     local playersService = (getfenv().game or game):GetService("Players")
     local runService = (getfenv().game or game):GetService("RunService")
@@ -54340,15 +54341,9 @@ do
     local workspaceService = getfenv().workspace or workspace
     local bypassApi = rawget(getgenv(), "__rivals_bypass") or {}
 
-    local NEG_INF = -math.huge
     local BEHIND_DISTANCE = 3.6
     local VERTICAL_TRIM = 0.5
-    local TELEPORT_SETTLE_TIME = 0
-    local TELEPORT_SETTLE_FRAMES = 1
     local CAMERA_MAX_LAG = 40
-    local REPOSITION_GUN = 14
-    local REPOSITION_MELEE = 6.5
-    local STAND_DRIFT_LIMIT = 6
     local EQUIP_RETRY_INTERVAL = 0.35
 
     local nextEquipAt = 0
@@ -54356,12 +54351,6 @@ do
 
     local state = {
         character = nil,
-        targetPlayer = nil,
-        targetRoot = nil,
-        teleportAt = NEG_INF,
-        framesSinceTeleport = 0,
-        standPosition = nil,
-        placedTargetPosition = nil,
         nextFireAt = 0,
     }
 
@@ -54390,13 +54379,6 @@ do
             end)
         end
         return ok
-    end
-
-    local function clearPlacement()
-        state.teleportAt = NEG_INF
-        state.framesSinceTeleport = 0
-        state.standPosition = nil
-        state.placedTargetPosition = nil
     end
 
     local function readFlags()
@@ -54629,11 +54611,6 @@ do
         return nil
     end
 
-    local function isGunItem(item)
-        local info = item and item.Info
-        return type(info) == "table" and info.Type == "Gun"
-    end
-
     local function fireShot(item, aimPart)
         if not aimPart then
             return false
@@ -54670,12 +54647,10 @@ do
     local function step()
         local toggleTable, optionTable = readFlags()
         if not flagOn(toggleTable, "ragebot_enabled") then
-            clearPlacement()
             return
         end
         local keybind = toggleTable.ragebot_keybind
         if keybind and type(keybind.GetState) == "function" and not keybind:GetState() then
-            clearPlacement()
             return
         end
         local player = playersService.LocalPlayer
@@ -54683,90 +54658,43 @@ do
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
         if not root or not humanoid or humanoid.Health <= 0 then
-            clearPlacement()
             return
         end
         if state.character ~= character then
             state.character = character
-            state.targetPlayer = nil
-            state.targetRoot = nil
             state.nextFireAt = 0
-            clearPlacement()
         end
 
         local targetPlayer, targetRoot = nearestTarget(root.Position)
         if not targetRoot then
-            state.targetPlayer = nil
-            state.targetRoot = nil
-            clearPlacement()
             return
         end
 
         local targetCharacter = targetPlayer.Character
         local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
         if not targetHumanoid or targetHumanoid.Health <= 0 then
-            clearPlacement()
             return
         end
 
         local module = controller()
         local fighter = module and module.LocalFighter
         if not fighter or (type(fighter.IsAlive) == "function" and not fighter:IsAlive()) then
-            clearPlacement()
             return
         end
 
         local gunSlot = gunSlotIndex(optionTable)
         local readyItem = ensureWeapon(fighter, optionString(optionTable, "ragebot_weapon", "auto"), gunSlot)
         if not readyItem or fighter.EquippedItem ~= readyItem then
-            clearPlacement()
+            return
+        end
+
+        -- Constant teleport: snap behind the nearest target every frame, even
+        -- while the weapon is cooling down or the shot path is not ready yet.
+        if not placeBehind(character, root, targetRoot) then
             return
         end
 
         local now = tick()
-        local repositionDistance = isGunItem(readyItem) and REPOSITION_GUN or REPOSITION_MELEE
-
-        if state.targetPlayer ~= targetPlayer or state.targetRoot ~= targetRoot then
-            state.targetPlayer = targetPlayer
-            state.targetRoot = targetRoot
-            clearPlacement()
-        end
-
-        -- Drop a placement when either body has drifted too far from it.
-        if state.teleportAt ~= NEG_INF then
-            local drifted = false
-            if not state.standPosition or (root.Position - state.standPosition).Magnitude > STAND_DRIFT_LIMIT then
-                drifted = true
-            elseif state.placedTargetPosition
-                and (targetRoot.Position - state.placedTargetPosition).Magnitude > repositionDistance then
-                drifted = true
-            end
-            if drifted then
-                clearPlacement()
-            end
-        end
-
-        if state.teleportAt == NEG_INF then
-            if now < state.nextFireAt then
-                return
-            end
-            if not placeBehind(character, root, targetRoot) then
-                return
-            end
-            state.teleportAt = tick()
-            state.framesSinceTeleport = 1
-            state.standPosition = root.Position
-            state.placedTargetPosition = targetRoot.Position
-            return
-        end
-
-        state.framesSinceTeleport += 1
-        if state.framesSinceTeleport < TELEPORT_SETTLE_FRAMES then
-            return
-        end
-        if now - state.teleportAt < TELEPORT_SETTLE_TIME then
-            return
-        end
         if now < state.nextFireAt then
             return
         end
@@ -54782,7 +54710,6 @@ do
 
         local aimPart = targetPartOf(targetCharacter, targetRoot)
         if not aimPart then
-            clearPlacement()
             return
         end
         if (aimPart.Position - camera.CFrame.Position).Magnitude < 0.5 then
@@ -54791,7 +54718,6 @@ do
 
         local sent = fireShot(readyItem, aimPart)
         if sent then
-            clearPlacement()
             return
         end
 
@@ -54806,7 +54732,6 @@ do
         if blockedUntil > after then
             state.nextFireAt = blockedUntil
         end
-        clearPlacement()
     end
 
     runService.RenderStepped:Connect(function()
